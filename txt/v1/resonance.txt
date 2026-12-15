@@ -1,0 +1,5 @@
+Source Node (N=32) Center   : 336.0 (GUT Scale Focus)
+Dest Node   (N=64) Center   : 720.0 (Universal Focus)
+Dynamic Tiling Matrix Shape : (768, 1536)
+Maximum Transverse Energy   : 1722.0137
+Total Resonance Capacity     : 1742.9359
