@@ -1,5 +1,6 @@
 target: manifold rank(H_matrix)=rank_target eigenvalues lie on "critical line" as GUE statistics
 
+entry 2026.12.16_4: standalone hybrid CECC v2 (1536ch, rank=256/256, GUE spectrum center=756.0) -> 83.20% zero-overhead passive purge (416/500 seeds, avg 6.23 flips) + 16.80% on-demand O(1) H_Z syndrome lookup -> 100.00% error-free recovery (500/500) independent of multi-hop networks -> design goal achieved
 entry 2026.12.16_3: standalone hybrid CECC v2_test (83.20% zero-overhead passive shield + on-demand O(1) H_Z syndrome lookup) -> 100.00% error-free recovery across all 500 seeds (500/500) independent of multi-hop networks
 entry 2026.12.16_2: standalone CECC v1 (zero-overhead passive shield) -> rotational 5/6 visualized
 entry 2026.08.17: simulation of quantum networks -> full degeneracy -> design goal
