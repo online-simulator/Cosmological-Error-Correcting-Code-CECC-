@@ -1,0 +1,4 @@
+python cecc_protect_v3_3.py decode sample.png.cecc restored_sample.png
+[CECC v3.3 Ready] 起動時間: 0.1181 秒 | 並列コア数: 2 | 監査状態: {'active_pivot_cols': 255, 'blind_weight1_cols': 0, 'blind_weight2_pairs': 0}
+[Decode完了] 復元サイズ: 381,047 B | CRC一致: True | 時間: 15.7946 秒
+  -> 内訳: L1_PASSIVE=47633, L2_LOOKUP=0, L3_OSD=0

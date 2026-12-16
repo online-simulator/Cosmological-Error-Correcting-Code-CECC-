@@ -1,0 +1,11 @@
+python cecc_protect_v3_3.py demo --file sample.png --max-flips 3
+[CECC v3.3 Ready] 起動時間: 0.1200 秒 | 並列コア数: 2 | 監査状態: {'active_pivot_cols': 255, 'blind_weight1_cols': 0, 'blind_weight2_pairs': 0}
+
+--- 並列伝送テスト開始: ファイル 'sample.png' (381,047 bytes) ---
+1. 符号化完了: 9,145,536 bytes (47633 ブロック)
+2. ノイズ注入: 合計 95,142 ビットの反転エラーを発生 (最大 3 bits/block)
+3. 並列復号完了 (29.8416 秒):
+   ・データ完全一致 & CRC32検証 : PASS (100% 完全復元)
+   ・第1層 (L1_PASSIVE 演算ゼロ) : 33373 / 47633 ブロック
+   ・第2層 (L2_LOOKUP  O(1)辞書) : 13732 / 47633 ブロック
+   ・第3層 (L3_OSD     動的探索) : 528 / 47633 ブロック
