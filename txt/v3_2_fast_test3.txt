@@ -1,0 +1,3 @@
+python cecc_protect.py encode sample.png sample.png.cecc
+[CECC Engine Ready] 初期化時間: 1.54 秒
+[Encode完了] 381,047 B -> 9,145,536 B (0.9023 秒)

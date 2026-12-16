@@ -1,0 +1,4 @@
+python cecc_protect.py decode sample.png.cecc restored_sample.png
+[CECC Engine Ready] 初期化時間: 1.53 秒
+[Decode完了] 復元サイズ: 381,047 B | CRC一致: True | 所要時間: 26.1529 秒
+  -> 内訳: L1_PASSIVE=47633, L2_LOOKUP=0, L3_OSD=0
