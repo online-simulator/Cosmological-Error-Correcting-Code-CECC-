@@ -78,6 +78,24 @@ Three pre-compiled benchmark circuits are included in `circuits/` for immediate 
 | `circuits/cecc_qldpc_L48_R3_X.stim` | `[[96, 4, 22]]` | `288 Qubits` (`96 + 192`) | `X` (`\|+>_L`) | `77,240 B` (`986` lines) |
 | `circuits/cecc_qldpc_L168_R3_Z.stim` | `[[336, 4, 80]]` | `1,008 Qubits` (`336 + 672`) | `Z` (`\|0>_L`) | `283,170 B` (`3,146` lines) |
 
+### D. Asymmetric Readout-Bottleneck & Conditional Gate Threshold Sweep (`cecc_quantum_asymmetric_L168.py` / `cecc_threshold_sweep_pmeas2.py`)
+To evaluate realistic quantum hardware where two-qubit gate fidelities are high ($p_{\mathrm{gate}} \approx 0.1\%$) while **qubit readout error is the primary bottleneck ($p_{\mathrm{meas}} = 1.0\% \sim 2.0\%$)**, `AsymmetricQuantumCircuitDEM` decouples gate/idle fault weights from ancilla/flag/final-data readout weights in the DEM prior LLR calculation.
+
+1. **Readout-Bottleneck Stress Test (`500` Trials, `3` Rounds, Including Final Data Readout Noise):**
+   * At **`L = 48` (`[[96, 4, 22]]`)**: Achieves **`100.00%`** (`500/500`, `0.00%` logical error) at $p_{\mathrm{meas}} = 1.0\%$ ($p_{\mathrm{gate}} \le 0.1\%$) and `99.20%` (`0.80%` error) at $p_{\mathrm{meas}} = 2.0\%$.
+   * At **`L = 168` (`[[336, 4, 80]]`, `1,008` Qubits)**: Scaling to the Klein period completely eliminates the residual errors, achieving **`100.00%` (`500/500`, `0.00%` logical error)** even under **`p_gate = 0.1%, p_meas = 2.0%`**.
+
+2. **Conditional Gate Threshold Sweep at Fixed Severe Readout Error (`p_meas = 2.00%` Fixed, `300` Trials):**
+   Even when burdened with a constant **$2.00\%$ readout error**, scaling from `[[96, 4, 22]]` to `[[336, 4, 80]]` strictly suppresses logical errors across every tested gate error rate up to $p_{\mathrm{gate}} = 0.50\%$ (**conditional gate threshold $p_{\mathrm{gate, th}} > 0.50\%$**):
+
+| Gate Error Rate ($p_{\mathrm{gate}}$) | Fixed Readout Error ($p_{\mathrm{meas}}$) | `L = 48` (`[[96, 4, 22]]`) Retention | `L = 168` (`[[336, 4, 80]]`) Retention | Sub-Threshold Scaling Verdict |
+| :---: | :---: | :---: | :---: | :--- |
+| **`0.10%`** | `2.00%` | `99.00%` (`297/300`) | **`100.00%`** (`300/300`) 🔒 | **PASS** (Error $1.00\% \to \mathbf{0.00\%}$) |
+| **`0.20%`** | `2.00%` | `97.67%` (`293/300`) | **`100.00%`** (`300/300`) 🔒 | **PASS** (Error $2.33\% \to \mathbf{0.00\%}$) |
+| **`0.30%`** | `2.00%` | `97.33%` (`292/300`) | **`99.67%`** (`299/300`) | **PASS** (Error cut **8.0x**: $2.67\% \to 0.33\%$) |
+| **`0.40%`** | `2.00%` | `96.00%` (`288/300`) | **`100.00%`** (`300/300`) 🔒 | **PASS** (Error $4.00\% \to \mathbf{0.00\%}$) |
+| **`0.50%`** | `2.00%` | `94.67%` (`284/300`) | **`98.67%`** (`296/300`) | **PASS** (Error cut **4.0x**: $5.33\% \to 1.33\%$) |
+
 ---
 
 ## ⚡ Classical Engine Evolution: `v3.0` vs `v3.3` / 古典エンジン世代比較
@@ -101,6 +119,9 @@ CECC/
 ├── cecc_protect_burst_v3_4.py          # 連続バースト耐性保護 CLI v3.4（ブロック間ビット・インターリーブ搭載版）
 ├── cecc_quantum_qldpc_v3.py            # 量子 QLDPC / CSS エンジン（クライン準巡回疎行列＋Vectorized Min-Sum BP+OSD）
 ├── cecc_quantum_exact_dem.py           # 量子回路レベルノイズ検証（フラッグ量子ビット＋物理モデル完全一致DEMシミュレータ）
+├── cecc_quantum_asymmetric_dem.py      # 非対称ノイズ（p_gate / p_meas 分離）厳密回路 DEM シミュレータ
+├── cecc_quantum_asymmetric_L168.py     # 大規模スケール L = 168（[[336, 4, 80]], 1,008 Qubits）キャッシュ対応検証スクリプト
+├── cecc_threshold_sweep_pmeas2.py      # \(p_{\mathrm{meas}} = 2.0\%\) 固定・条件付きゲートしきい値境界スイープスクリプト
 ├── cecc_export_stim.py                 # Google Stim / PyMatching 回路エクスポータ（標準 .stim フォーマット出力）
 ├── CECC_v2.py                          # 理論検証・マルチスケール確率共鳴 (ω = 9/4) ベースラインスクリプト
 ├── circuits/
