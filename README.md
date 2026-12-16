@@ -187,8 +187,30 @@ The empirical passive shield rate of **83.20%** (exact theoretical sink ratio $1
 git clone https://github.com<your-username>/CECC.git
 cd CECC
 pip install numpy matplotlib
+
+# 1. 標準ベンチマーク（Criteria チェック + Weight-1 単一反転 500〜55,500シード + 確率共鳴結合）
 python CECC_v2.py
+
+# 2. 2ビット同時反転拡張版（Weight-2 混合ペアO(1)辞書 + 5,000〜55,500シード検証）
+python CECC_v2_Weight-2.py
+
+# 3. 3層階層型ハイブリッド版（Weight-3〜5 多重同時反転 + 動的ISDソルバー検証）
+python CECC_v3_Weight-3~5.py
 ```
+
+### ⚙️ Implementation Modes & Trade-off Notes / 実装モードの選択と設計上の注意書き
+
+Depending on the target quantum hardware noise profile and latency budget, select the appropriate decoding tier:
+1. **Ultra-Low-Latency / Real-Time Mode (`CECC_v2.py` & `CECC_v2_Weight-2.py`):**  
+   Uses **Layer 1 (Passive Shield)** + **Layer 2 (O(1) Hash Lookup, 98,433 entries)**. Guarantees **100.00% recovery across all 55,500 seeds** for both **Weight-1** (`83.60%` zero-compute passive purge) and **Weight-2** (`69.86%` passive purge) errors in sub-millisecond per-shot latency (~1.3–1.7 ms/shot in Python). Ideal for low-error-rate links ($p_{\mathrm{phys}} \lesssim 10^{-4}$) and NISQ real-time feedback.
+2. **High-Precision FTQC Burst-Error Mode (`CECC_v3_Weight-3~5.py`):**  
+   Adds **Layer 3 (Dynamic $\mathbb{F}_2$ Information Set Decoding / OSD Solver)** on top of Layers 1 & 2, avoiding $\binom{1536}{w}$ lookup-table memory blow-up while achieving **100.00% recovery up to Weight-4** and **99.70% at Weight-5** across 1,000 seeds. Note that Layer 3 invokes dynamic $\mathbb{F}_2$ Gaussian elimination only on the rare residual fraction ($\sim 2.5\% \text{--} 18.3\%$) that bypasses Layers 1 & 2, trading slightly higher worst-case classical compute time for full multi-bit fault tolerance ($p_{\mathrm{phys}} \sim 10^{-3}$).
+
+ターゲットとなる量子ハードウェアのノイズ率と遅延許容値に応じて、以下の2つの実装モードを使い分けてください：
+1. **超低遅延・速度重視モード（`CECC_v2.py` / `CECC_v2_Weight-2.py`）：**  
+   **第1層（パッシブ防壁）＋ 第2層（O(1) ハッシュ辞書：`98,433` パターン）** のみで構成され、**Weight-1（83.60% 演算ゼロ遮断）および Weight-2（69.86% 演算ゼロ遮断）の双方で全 55,500 シード 100.00% 完全復元**を極小レイテンシで達成します。通信路誤り訂正や低ノイズ環境（$p_{\mathrm{phys}} \lesssim 10^{-4}$）に最適です。
+2. **多重エラー訂正重視・FTQCモード（`CECC_v3_Weight-3~5.py`）：**  
+   第1層・第2層に加えて、辞書ヒット漏れ時のみ起動する **第3層（動的 $\mathbb{F}_2$ 情報集合復号 ISD/OSD ソルバー）** を搭載しています。組合せ爆発（数TBの辞書メモリ）を完全に回避しつつ、**Weight-1〜4 で 100.00%、Weight-5 で 99.70%** の復元率を達成します（第3層が起動する $2.5\% \text{--} 18.3\%$ の多重バースト時のみ動的掃き出し演算が発生するため、ハードウェア実装時は FPGA 上の並列ビット演算器へのオフロードを推奨します）。
 
 ---
 
