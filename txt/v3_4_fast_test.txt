@@ -1,0 +1,9 @@
+ python cecc_protect_burst_v3_4.py burst-demo
+[CECC v3.4 Burst-Shield Ready] 起動時間: 0.1158 秒 | 並列コア数: 2
+
+--- 連続バースト破壊テスト: サンプルテキスト (5,720 bytes) ---
+1. インターリーブ符号化完了: 137,664 bytes (深度 D=128 ブロック)
+2. 連続バースト破壊注入    : 連続 48 bytes (384 bits連続) × 3箇所 = 計 1,152 bits 完全反転
+3. デインターリーブ復号完了 (1.4440 秒):
+   ・データ完全一致 & CRC32検証 : PASS (100% 完全復元！)
+   ・内訳: L1_PASSIVE=717, L2_LOOKUP=0, L3_OSD=0

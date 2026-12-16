@@ -1,0 +1,3 @@
+python cecc_protect_burst_v3_4.py encode sample.png sample.png.cecc
+[CECC v3.4 Burst-Shield Ready] 起動時間: 0.1561 秒 | 並列コア数: 2
+[Encode完了] 381,047 B -> 9,145,536 B (インターリーブ深度 D=128) | 2.6918 秒
