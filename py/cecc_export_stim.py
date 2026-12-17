@@ -87,15 +87,6 @@ class CECCStimExporter:
 
             # フラッグ初期化 CNOT: 双方とも anc が制御、flg が標的
             # (Z系: |0>|0> -> |0>|0>, X系: |+>|+> -> |+>|+>)
-            init_pairs = []
-            for i in range(m):
-                init_pairs.extend([anc_z_q[i], flg_z_q[i]])
-                init_pairs.extend([anc_x_q[i], flg_x_q[i]])
-            ip_str = " ".join(map(str, init_pairs))
-            lines.append(f"CX {ip_str}")
-            if p > 0:
-                lines.append(f"DEPOLARIZE2({p}) {ip_str}")
-            lines.append("TICK")
 
             # --- 2A. Z-スタビライザー測定ブロック (Xエラー検出: data -> anc_z) ---
             # フラッグ初期化 CNOT (anc_z -> flg_z)
