@@ -97,27 +97,48 @@ class CECCStimExporter:
                 lines.append(f"DEPOLARIZE2({p}) {ip_str}")
             lines.append("TICK")
 
-            # 6ステップの CNOT スケジュール（step=3 の前に中間フラッグ検証 CNOT を挿入）
+            # --- 2A. Z-スタビライザー測定ブロック (Xエラー検出: data -> anc_z) ---
+            # フラッグ初期化 CNOT (anc_z -> flg_z)
+            init_z = " ".join(f"{anc_z_q[i]} {flg_z_q[i]}" for i in range(m))
+            lines.append(f"CX {init_z}")
+            if p > 0:
+                lines.append(f"DEPOLARIZE2({p}) {init_z}")
+            lines.append("TICK")
+
             for step in range(6):
                 if step == 3:
-                    mid_pairs = []
-                    for i in range(m):
-                        mid_pairs.extend([anc_z_q[i], flg_z_q[i]])
-                        mid_pairs.extend([anc_x_q[i], flg_x_q[i]])
-                    mp_str = " ".join(map(str, mid_pairs))
-                    lines.append(f"CX {mp_str}")
+                    mid_z = " ".join(f"{anc_z_q[i]} {flg_z_q[i]}" for i in range(m))
+                    lines.append(f"CX {mid_z}")
                     if p > 0:
-                        lines.append(f"DEPOLARIZE2({p}) {mp_str}")
+                        lines.append(f"DEPOLARIZE2({p}) {mid_z}")
                     lines.append("TICK")
 
-                step_pairs = []
-                for c_idx in range(m):
-                    step_pairs.extend([self.hz_checks[c_idx][step], anc_z_q[c_idx]])
-                    step_pairs.extend([anc_x_q[c_idx], self.hx_checks[c_idx][step]])
-                sp_str = " ".join(map(str, step_pairs))
-                lines.append(f"CX {sp_str}")
+                step_z = " ".join(f"{self.hz_checks[c_idx][step]} {anc_z_q[c_idx]}" for c_idx in range(m))
+                lines.append(f"CX {step_z}")
                 if p > 0:
-                    lines.append(f"DEPOLARIZE2({p}) {sp_str}")
+                    lines.append(f"DEPOLARIZE2({p}) {step_z}")
+                lines.append("TICK")
+
+            # --- 2B. X-スタビライザー測定ブロック (Zエラー検出: anc_x -> data) ---
+            # Z-スタビライザー完了後に独立実行することでデータ量子ビット上のCNOT衝突を完全に防止
+            init_x = " ".join(f"{anc_x_q[i]} {flg_x_q[i]}" for i in range(m))
+            lines.append(f"CX {init_x}")
+            if p > 0:
+                lines.append(f"DEPOLARIZE2({p}) {init_x}")
+            lines.append("TICK")
+
+            for step in range(6):
+                if step == 3:
+                    mid_x = " ".join(f"{anc_x_q[i]} {flg_x_q[i]}" for i in range(m))
+                    lines.append(f"CX {mid_x}")
+                    if p > 0:
+                        lines.append(f"DEPOLARIZE2({p}) {mid_x}")
+                    lines.append("TICK")
+
+                step_x = " ".join(f"{anc_x_q[c_idx]} {self.hx_checks[c_idx][step]}" for c_idx in range(m))
+                lines.append(f"CX {step_x}")
+                if p > 0:
+                    lines.append(f"DEPOLARIZE2({p}) {step_x}")
                 lines.append("TICK")
 
             # 測定エラー（Z系は X_ERROR + M、X系は Z_ERROR + MX）
