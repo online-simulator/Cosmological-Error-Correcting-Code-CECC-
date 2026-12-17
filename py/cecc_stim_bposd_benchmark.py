@@ -230,7 +230,7 @@ def main():
         dem = circuit.detector_error_model(decompose_errors=False)
 
         t_init = time.perf_counter()
-        decoder = FastDecoupledStimDecoder(dem, bp_max_iter=35, bp_alpha=0.75)
+        decoder = FastDecoupledStimDecoder(dem, basis=args.basis, bp_max_iter=35, bp_alpha=0.75)
         dt_init = time.perf_counter() - t_init
 
         sampler = circuit.compile_detector_sampler(seed=2026)
