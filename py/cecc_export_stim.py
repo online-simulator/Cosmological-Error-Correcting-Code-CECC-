@@ -85,48 +85,57 @@ class CECCStimExporter:
                 lines.append(f"DEPOLARIZE1({p}) {data_str} {all_anc_str}")
             lines.append("TICK")
 
-            # --- 2A. Z-スタビライザー測定ブロック (Xエラー検出: data -> anc_z) ---
-            # フラグ: flg_z (|+>初期化, 制御) -> anc_z (標的)
-            flag_z_pairs = " ".join(f"{flg_z_q[i]} {anc_z_q[i]}" for i in range(m))
-            for step in range(6):
-                if step == 3:
-                    lines.append(f"CX {flag_z_pairs}")
+            def emit_z_stabilizers():
+                # Z-スタビライザー測定ブロック (Xエラー検出: data -> anc_z)
+                # フラグ: flg_z (|+>初期化, 制御) -> anc_z (標的)
+                flag_z_pairs = " ".join(f"{flg_z_q[i]} {anc_z_q[i]}" for i in range(m))
+                for step in range(6):
+                    if step == 3:
+                        lines.append(f"CX {flag_z_pairs}")
+                        if p > 0:
+                            lines.append(f"DEPOLARIZE2({p}) {flag_z_pairs}")
+                        lines.append("TICK")
+
+                    step_z = " ".join(f"{self.hz_checks[c_idx][step]} {anc_z_q[c_idx]}" for c_idx in range(m))
+                    lines.append(f"CX {step_z}")
                     if p > 0:
-                        lines.append(f"DEPOLARIZE2({p}) {flag_z_pairs}")
+                        lines.append(f"DEPOLARIZE2({p}) {step_z}")
                     lines.append("TICK")
 
-                step_z = " ".join(f"{self.hz_checks[c_idx][step]} {anc_z_q[c_idx]}" for c_idx in range(m))
-                lines.append(f"CX {step_z}")
+                lines.append(f"CX {flag_z_pairs}")
                 if p > 0:
-                    lines.append(f"DEPOLARIZE2({p}) {step_z}")
+                    lines.append(f"DEPOLARIZE2({p}) {flag_z_pairs}")
                 lines.append("TICK")
 
-            lines.append(f"CX {flag_z_pairs}")
-            if p > 0:
-                lines.append(f"DEPOLARIZE2({p}) {flag_z_pairs}")
-            lines.append("TICK")
+            def emit_x_stabilizers():
+                # X-スタビライザー測定ブロック (Zエラー検出: anc_x -> data)
+                # フラグ: flg_x (|0>初期化, 制御) -> anc_x (標的) で位相キックバック検知
+                flag_x_pairs = " ".join(f"{flg_x_q[i]} {anc_x_q[i]}" for i in range(m))
+                for step in range(6):
+                    if step == 3:
+                        lines.append(f"CX {flag_x_pairs}")
+                        if p > 0:
+                            lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
+                        lines.append("TICK")
 
-            # --- 2B. X-スタビライザー測定ブロック (Zエラー検出: anc_x -> data) ---
-            # フラグ: anc_x (|+>初期化, 制御) -> flg_x (|0>初期化, 標的)
-            # ※ Zエラーのフック検知は flg_x (|0>, 制御) -> anc_x (標的) で位相キックバック検知
-            flag_x_pairs = " ".join(f"{flg_x_q[i]} {anc_x_q[i]}" for i in range(m))
-            for step in range(6):
-                if step == 3:
-                    lines.append(f"CX {flag_x_pairs}")
+                    step_x = " ".join(f"{anc_x_q[c_idx]} {self.hx_checks[c_idx][step]}" for c_idx in range(m))
+                    lines.append(f"CX {step_x}")
                     if p > 0:
-                        lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
+                        lines.append(f"DEPOLARIZE2({p}) {step_x}")
                     lines.append("TICK")
 
-                step_x = " ".join(f"{anc_x_q[c_idx]} {self.hx_checks[c_idx][step]}" for c_idx in range(m))
-                lines.append(f"CX {step_x}")
+                lines.append(f"CX {flag_x_pairs}")
                 if p > 0:
-                    lines.append(f"DEPOLARIZE2({p}) {step_x}")
+                    lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
                 lines.append("TICK")
 
-            lines.append(f"CX {flag_x_pairs}")
-            if p > 0:
-                lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
-            lines.append("TICK")
+            # 保持する基底のスタビライザーを先に測定して完全な双対対称性を確保
+            if basis == "Z":
+                emit_z_stabilizers()
+                emit_x_stabilizers()
+            else:
+                emit_x_stabilizers()
+                emit_z_stabilizers()
 
             # 測定エラー（anc_z, flg_x は X_ERROR + M、anc_x, flg_z は Z_ERROR + MX）
             if p > 0:
