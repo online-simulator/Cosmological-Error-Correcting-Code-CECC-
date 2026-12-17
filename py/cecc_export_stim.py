@@ -218,6 +218,9 @@ class CECCStimExporter:
         return "\n".join(lines) + "\n"
 
     def export_to_file(self, filepath: str, basis: str = "Z") -> str:
+        parent = os.path.dirname(filepath)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         circuit_text = self.generate_stim_circuit_text(basis=basis)
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(circuit_text)
