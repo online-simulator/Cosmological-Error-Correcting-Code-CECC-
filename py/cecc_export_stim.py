@@ -78,16 +78,16 @@ class CECCStimExporter:
         # 2. R ラウンドのフラッグ付きスタビライザー抽出サイクル
         for t in range(R):
             lines.append(f"# --- Round {t + 1} / {R} ---")
-            # anc_z, flg_z, flg_x は |0> リセット (R)、anc_x のみ |+> リセット (RX)
-            lines.append(f"R {anc_z_str} {flg_z_str} {flg_x_str}")
-            lines.append(f"RX {anc_x_str}")
+            # anc_z, flg_x は |0> リセット (R)、anc_x, flg_z は |+> リセット (RX)
+            lines.append(f"R {anc_z_str} {flg_x_str}")
+            lines.append(f"RX {anc_x_str} {flg_z_str}")
             if p > 0:
                 lines.append(f"DEPOLARIZE1({p}) {data_str} {all_anc_str}")
             lines.append("TICK")
 
             # --- 2A. Z-スタビライザー測定ブロック (Xエラー検出: data -> anc_z) ---
-            # フラグ: anc_z (制御) -> flg_z (標的) を step=3 と step=6 の2回実行
-            flag_z_pairs = " ".join(f"{anc_z_q[i]} {flg_z_q[i]}" for i in range(m))
+            # フラグ: flg_z (|+>初期化, 制御) -> anc_z (標的)
+            flag_z_pairs = " ".join(f"{flg_z_q[i]} {anc_z_q[i]}" for i in range(m))
             for step in range(6):
                 if step == 3:
                     lines.append(f"CX {flag_z_pairs}")
@@ -107,7 +107,8 @@ class CECCStimExporter:
             lines.append("TICK")
 
             # --- 2B. X-スタビライザー測定ブロック (Zエラー検出: anc_x -> data) ---
-            # フラグ: flg_x (制御) -> anc_x (標的) を step=3 と step=6 の2回実行（位相キックバック検知）
+            # フラグ: anc_x (|+>初期化, 制御) -> flg_x (|0>初期化, 標的)
+            # ※ Zエラーのフック検知は flg_x (|0>, 制御) -> anc_x (標的) で位相キックバック検知
             flag_x_pairs = " ".join(f"{flg_x_q[i]} {anc_x_q[i]}" for i in range(m))
             for step in range(6):
                 if step == 3:
@@ -127,16 +128,16 @@ class CECCStimExporter:
                 lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
             lines.append("TICK")
 
-            # 測定エラー（anc_z, flg_z, flg_x は X_ERROR + M、anc_x は Z_ERROR + MX）
+            # 測定エラー（anc_z, flg_x は X_ERROR + M、anc_x, flg_z は Z_ERROR + MX）
             if p > 0:
-                lines.append(f"X_ERROR({p}) {anc_z_str} {flg_z_str} {flg_x_str}")
-                lines.append(f"Z_ERROR({p}) {anc_x_str}")
+                lines.append(f"X_ERROR({p}) {anc_z_str} {flg_x_str}")
+                lines.append(f"Z_ERROR({p}) {anc_x_str} {flg_z_str}")
 
             lines.append(f"M {anc_z_str}")
             total_meas += m
             z_syn_end = total_meas
 
-            lines.append(f"M {flg_z_str}")
+            lines.append(f"MX {flg_z_str}")
             total_meas += m
             z_flg_end = total_meas
 
