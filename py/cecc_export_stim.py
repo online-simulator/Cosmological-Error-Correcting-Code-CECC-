@@ -78,30 +78,21 @@ class CECCStimExporter:
         # 2. R ラウンドのフラッグ付きスタビライザー抽出サイクル
         for t in range(R):
             lines.append(f"# --- Round {t + 1} / {R} ---")
-            # Z系補助・フラッグは |0> リセット、X系補助・フラッグは |+> リセット
-            lines.append(f"R {anc_z_str} {flg_z_str}")
-            lines.append(f"RX {anc_x_str} {flg_x_str}")
+            # anc_z, flg_z, flg_x は |0> リセット (R)、anc_x のみ |+> リセット (RX)
+            lines.append(f"R {anc_z_str} {flg_z_str} {flg_x_str}")
+            lines.append(f"RX {anc_x_str}")
             if p > 0:
                 lines.append(f"DEPOLARIZE1({p}) {data_str} {all_anc_str}")
             lines.append("TICK")
 
-            # フラッグ初期化 CNOT: 双方とも anc が制御、flg が標的
-            # (Z系: |0>|0> -> |0>|0>, X系: |+>|+> -> |+>|+>)
-
             # --- 2A. Z-スタビライザー測定ブロック (Xエラー検出: data -> anc_z) ---
-            # フラッグ初期化 CNOT (anc_z -> flg_z)
-            init_z = " ".join(f"{anc_z_q[i]} {flg_z_q[i]}" for i in range(m))
-            lines.append(f"CX {init_z}")
-            if p > 0:
-                lines.append(f"DEPOLARIZE2({p}) {init_z}")
-            lines.append("TICK")
-
+            # フラグ: anc_z (制御) -> flg_z (標的) を step=3 と step=6 の2回実行
+            flag_z_pairs = " ".join(f"{anc_z_q[i]} {flg_z_q[i]}" for i in range(m))
             for step in range(6):
                 if step == 3:
-                    mid_z = " ".join(f"{anc_z_q[i]} {flg_z_q[i]}" for i in range(m))
-                    lines.append(f"CX {mid_z}")
+                    lines.append(f"CX {flag_z_pairs}")
                     if p > 0:
-                        lines.append(f"DEPOLARIZE2({p}) {mid_z}")
+                        lines.append(f"DEPOLARIZE2({p}) {flag_z_pairs}")
                     lines.append("TICK")
 
                 step_z = " ".join(f"{self.hz_checks[c_idx][step]} {anc_z_q[c_idx]}" for c_idx in range(m))
@@ -110,20 +101,19 @@ class CECCStimExporter:
                     lines.append(f"DEPOLARIZE2({p}) {step_z}")
                 lines.append("TICK")
 
-            # --- 2B. X-スタビライザー測定ブロック (Zエラー検出: anc_x -> data) ---
-            # Z-スタビライザー完了後に独立実行することでデータ量子ビット上のCNOT衝突を完全に防止
-            init_x = " ".join(f"{anc_x_q[i]} {flg_x_q[i]}" for i in range(m))
-            lines.append(f"CX {init_x}")
+            lines.append(f"CX {flag_z_pairs}")
             if p > 0:
-                lines.append(f"DEPOLARIZE2({p}) {init_x}")
+                lines.append(f"DEPOLARIZE2({p}) {flag_z_pairs}")
             lines.append("TICK")
 
+            # --- 2B. X-スタビライザー測定ブロック (Zエラー検出: anc_x -> data) ---
+            # フラグ: flg_x (制御) -> anc_x (標的) を step=3 と step=6 の2回実行（位相キックバック検知）
+            flag_x_pairs = " ".join(f"{flg_x_q[i]} {anc_x_q[i]}" for i in range(m))
             for step in range(6):
                 if step == 3:
-                    mid_x = " ".join(f"{anc_x_q[i]} {flg_x_q[i]}" for i in range(m))
-                    lines.append(f"CX {mid_x}")
+                    lines.append(f"CX {flag_x_pairs}")
                     if p > 0:
-                        lines.append(f"DEPOLARIZE2({p}) {mid_x}")
+                        lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
                     lines.append("TICK")
 
                 step_x = " ".join(f"{anc_x_q[c_idx]} {self.hx_checks[c_idx][step]}" for c_idx in range(m))
@@ -132,10 +122,15 @@ class CECCStimExporter:
                     lines.append(f"DEPOLARIZE2({p}) {step_x}")
                 lines.append("TICK")
 
-            # 測定エラー（Z系は X_ERROR + M、X系は Z_ERROR + MX）
+            lines.append(f"CX {flag_x_pairs}")
             if p > 0:
-                lines.append(f"X_ERROR({p}) {anc_z_str} {flg_z_str}")
-                lines.append(f"Z_ERROR({p}) {anc_x_str} {flg_x_str}")
+                lines.append(f"DEPOLARIZE2({p}) {flag_x_pairs}")
+            lines.append("TICK")
+
+            # 測定エラー（anc_z, flg_z, flg_x は X_ERROR + M、anc_x は Z_ERROR + MX）
+            if p > 0:
+                lines.append(f"X_ERROR({p}) {anc_z_str} {flg_z_str} {flg_x_str}")
+                lines.append(f"Z_ERROR({p}) {anc_x_str}")
 
             lines.append(f"M {anc_z_str}")
             total_meas += m
@@ -149,7 +144,7 @@ class CECCStimExporter:
             total_meas += m
             x_syn_end = total_meas
 
-            lines.append(f"MX {flg_x_str}")
+            lines.append(f"M {flg_x_str}")
             total_meas += m
             x_flg_end = total_meas
 

@@ -1,0 +1,141 @@
+python cecc_export_stim.py --lift 48 --rounds 3 --noise 0.002 --basis Z --out cecc_qldpc_L48_R3_Z.stim
+================================================================================
+[Stim 回路エクスポート完了] -> 'cecc_qldpc_L48_R3_Z.stim' (2.0542 秒)
+================================================================================
+  ・符号パラメータ [[n, k, d_est]] : [[96, 4, 22]]
+  ・総量子ビット数 (データ+補助+フラッグ): 288 Qubits
+  ・ラウンド数 / 物理ノイズ率    : 3 Rounds / p = 0.002
+  ・出力ファイルサイズ             : 78,043 bytes (1058 行)
+Traceback (most recent call last):
+  File "C:\Users\home\cecc_export_stim.py", line 276, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\home\cecc_export_stim.py", line 259, in main
+    dem = circuit.detector_error_model(decompose_errors=False)
+ValueError: The circuit contains non-deterministic detectors.
+
+To make an SVG picture of the problem, you can use the python API like this:
+    your_circuit.diagram('detslice-with-ops-svg', tick=range(32, 42), filter_coords=['D339', 'D379', 'D403', 'D407', 'D451', 'D491', 'D527', ])
+or the command line API like this:
+    stim diagram --in your_circuit_file.stim --type detslice-with-ops-svg --tick 32:42 --filter_coords D339:D379:D403:D407:D451:D491:D527 > output_image.svg
+
+This was discovered while analyzing a Z-basis reset (R) on:
+    qubit 191 [coords (47, 1, 1)]
+
+The collapse anti-commuted with these detectors/observables:
+    D339 [coords (0, 2, 2, 0)]
+    D379 [coords (10, 2, 2, 0)]
+    D403 [coords (16, 2, 2, 0)]
+    D407 [coords (17, 2, 2, 0)]
+    D451 [coords (28, 2, 2, 0)]
+    D491 [coords (38, 2, 2, 0)]
+    D527 [coords (47, 2, 2, 0)]
+
+The backward-propagating error sensitivity for D339 was:
+    X0 [coords (0, 0, 0)]
+    X20 [coords (20, 0, 0)]
+    X31 [coords (31, 0, 0)]
+    X48 [coords (0, 1, 0)]
+    X85 [coords (37, 1, 0)]
+    X95 [coords (47, 1, 0)]
+    X144 [coords (0, 1, 1)]
+    X153 [coords (9, 1, 1)]
+    X163 [coords (19, 1, 1)]
+    X174 [coords (30, 1, 1)]
+    X175 [coords (31, 1, 1)]
+    X181 [coords (37, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+The backward-propagating error sensitivity for D379 was:
+    X10 [coords (10, 0, 0)]
+    X30 [coords (30, 0, 0)]
+    X41 [coords (41, 0, 0)]
+    X57 [coords (9, 1, 0)]
+    X58 [coords (10, 1, 0)]
+    X95 [coords (47, 1, 0)]
+    X153 [coords (9, 1, 1)]
+    X154 [coords (10, 1, 1)]
+    X163 [coords (19, 1, 1)]
+    X173 [coords (29, 1, 1)]
+    X184 [coords (40, 1, 1)]
+    X185 [coords (41, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+The backward-propagating error sensitivity for D403 was:
+    X16 [coords (16, 0, 0)]
+    X36 [coords (36, 0, 0)]
+    X47 [coords (47, 0, 0)]
+    X53 [coords (5, 1, 0)]
+    X63 [coords (15, 1, 0)]
+    X64 [coords (16, 1, 0)]
+    X149 [coords (5, 1, 1)]
+    X159 [coords (15, 1, 1)]
+    X160 [coords (16, 1, 1)]
+    X169 [coords (25, 1, 1)]
+    X179 [coords (35, 1, 1)]
+    X190 [coords (46, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+The backward-propagating error sensitivity for D407 was:
+    X0 [coords (0, 0, 0)]
+    X17 [coords (17, 0, 0)]
+    X37 [coords (37, 0, 0)]
+    X54 [coords (6, 1, 0)]
+    X64 [coords (16, 1, 0)]
+    X65 [coords (17, 1, 0)]
+    X144 [coords (0, 1, 1)]
+    X150 [coords (6, 1, 1)]
+    X160 [coords (16, 1, 1)]
+    X161 [coords (17, 1, 1)]
+    X170 [coords (26, 1, 1)]
+    X180 [coords (36, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+The backward-propagating error sensitivity for D451 was:
+    X0 [coords (0, 0, 0)]
+    X11 [coords (11, 0, 0)]
+    X28 [coords (28, 0, 0)]
+    X65 [coords (17, 1, 0)]
+    X75 [coords (27, 1, 0)]
+    X76 [coords (28, 1, 0)]
+    X154 [coords (10, 1, 1)]
+    X155 [coords (11, 1, 1)]
+    X161 [coords (17, 1, 1)]
+    X171 [coords (27, 1, 1)]
+    X172 [coords (28, 1, 1)]
+    X181 [coords (37, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+The backward-propagating error sensitivity for D491 was:
+    X10 [coords (10, 0, 0)]
+    X21 [coords (21, 0, 0)]
+    X38 [coords (38, 0, 0)]
+    X75 [coords (27, 1, 0)]
+    X85 [coords (37, 1, 0)]
+    X86 [coords (38, 1, 0)]
+    X153 [coords (9, 1, 1)]
+    X164 [coords (20, 1, 1)]
+    X165 [coords (21, 1, 1)]
+    X171 [coords (27, 1, 1)]
+    X181 [coords (37, 1, 1)]
+    X182 [coords (38, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+The backward-propagating error sensitivity for D527 was:
+    X19 [coords (19, 0, 0)]
+    X30 [coords (30, 0, 0)]
+    X47 [coords (47, 0, 0)]
+    X84 [coords (36, 1, 0)]
+    X94 [coords (46, 1, 0)]
+    X95 [coords (47, 1, 0)]
+    X152 [coords (8, 1, 1)]
+    X162 [coords (18, 1, 1)]
+    X173 [coords (29, 1, 1)]
+    X174 [coords (30, 1, 1)]
+    X180 [coords (36, 1, 1)]
+    X190 [coords (46, 1, 1)]
+    X191 [coords (47, 1, 1)]
+
+Circuit stack trace:
+    during TICK layer #38 of 56
+    at instruction #744 [which is R 96 97 98 99 100 101 102 103 104 105 106 107 108 109 110 111 112 113 114 115 116 117 118 119 120 121 122 123 124 125 126 127 128 129 130 131 132 133 134 135 136 137 138 139 140 141 142 143 144 145 146 147 148 149 150 151 152 153 154 155 156 157 158 159 160 161 162 163 164 165 166 167 168 169 170 171 172 173 174 175 176 177 178 179 180 181 182 183 184 185 186 187 188 189 190 191 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287]
