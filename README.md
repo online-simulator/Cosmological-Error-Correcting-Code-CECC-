@@ -22,6 +22,9 @@
 | **3. Quantum QLDPC (Code Capacity)**<br>`cecc_quantum_qldpc_v3.py` | • Klein Quasi-Cyclic CSS (`row weight = 6`, `6 CNOTs`)<br>• Automated code-distance d maximization<br>• Vectorized Min-Sum BP + LLR-ordered OSD-0 | • **`[[336, 4, 80]]`** (`L=168`): **`100.00%`** logical state retention (`1000/1000`) at **`p = 2.0%` X/Z/Y depolarizing noise** in **`1.81 s`** (`137x` speedup over ISD) |
 | **4. Quantum Circuit-Level Noise & Stim Export**<br>`cecc_quantum_exact_dem.py`<br>`cecc_export_stim.py` | • **Flag-Qubit** hook-error detection (`step = 3`)<br>• **Exact Coupled DEM** (`idle + 15-Pauli CNOT + meas + flag`)<br>• Native `.stim` circuit exporter (`QUBIT_COORDS`, `DETECTOR`, `OBSERVABLE_INCLUDE`) | • **`[[96, 4, 22]]`** (`L=48`): **`100.00%`** (`500/500`) retention at **\(p_{\mathrm{gate}} = 0.10\% \sim 0.20\%\)**, **`99.20%`** at **\(p_{\mathrm{gate}} = 0.50\%\)** (\(p_{\mathrm{th}} > 0.50\%\))<br>• Exports standard `.stim` circuits (`288` qubits at `L=48`) for `Stim` / `Sinter` / `PyMatching` |
 
+![Passive Shield Histogram](img/cecc_passive_shield_histogram.png)
+> *Figure 1: **Holographic `1 : 5` Passive Physical Shield (`1536 ch`, `CECC v3.3/v3.4`)** — (Left) Distribution of maximum consecutive physical bit-flips purged purely passively with zero active decoding across 500 random seeds (`83.20%` passive 1-bit purge rate, extending up to `25+` consecutive flips on optimal seeds). (Right) Empirical passive survival curve matching the theoretical holographic sink law \((N_{\mathrm{sink}}/N_{\mathrm{tot}})^k = (1281/1536)^k \approx (0.834)^k\).*
+
 ---
 
 ## 🛡️ Interleaved Contiguous-Burst Shield (`v3.4`) / 連続バースト破壊耐性
@@ -77,6 +80,9 @@ Three pre-compiled, determinism-verified benchmark circuits are included in `cir
 | `circuits/cecc_qldpc_L48_R3_Z.stim` | `[[96, 4, 22]]` | `288 Qubits` | `576 × 11,683` (`PASS`) | **`1.47 s`** |
 | `circuits/cecc_qldpc_L48_R3_X.stim` | `[[96, 4, 22]]` | `288 Qubits` | `576 × 11,458` (`PASS`) | **`1.47 s`** |
 | `circuits/cecc_qldpc_L168_R3_Z.stim` | `[[336, 4, 80]]` | `1,008 Qubits` | `2,016 × 40,870` (`PASS`) | **`7.78 s`** |
+
+![Stim Scaling Analysis](img/cecc_stim_scaling_analysis.png)
+> *Figure 2: **Dual-Basis (`Z` & `X`) Sub-Threshold Scaling on Google Stim (`L = 3 .. 168`, `3` Rounds)** — (Left) Proof of dual-basis symmetry at \(p = 0.10\%\) and \(p = 0.30\%\): with target-stabilizer-prioritized scheduling, both `Basis Z` (`●`/`◆`) and `Basis X` (`▲`) follow the identical analytical scaling bound \(r_{Z,X}(p, L)\) and converge to `0.00%` LER (`0.030%` at `10,000` shots for `L=48`, `0.000%` for `L=72..168`). (Right) Universal sub-threshold error suppression across physical gate/measurement noise rates \(p \in \{0.10\%, 0.20\%, 0.30\%\}\).*
 
 #### Dual-Basis (`Z` & `X`) Circuit-Level Decoding Benchmark on Google Stim (`[[96, 4, 22]]`, `L = 48`, `3` Rounds)
 By prioritizing the target stabilizer sector in each round alongside decoupled Stim DEM BP+OSD decoding (`cecc_stim_bposd_benchmark.py`), both **`Z` basis (bit-flip memory)** and **`X` basis (phase-flip memory)** achieve symmetric fault-tolerant protection—guaranteeing high fidelity across arbitrary superposition states on the Bloch sphere via the union bound ($F_{\mathrm{any}} \ge 1 - r_Z - r_X$):
