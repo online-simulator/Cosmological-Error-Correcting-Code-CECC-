@@ -78,6 +78,14 @@ Three pre-compiled benchmark circuits are included in `circuits/` for immediate 
 | `circuits/cecc_qldpc_L48_R3_X.stim` | `[[96, 4, 22]]` | `288 Qubits` | `576 × 11,458` (`PASS`) | **`1.47 s`** |
 | `circuits/cecc_qldpc_L168_R3_Z.stim` | `[[336, 4, 80]]` | `1,008 Qubits` | `2,016 × 40,870` (`PASS`) | **`7.78 s`** |
 
+#### Google Stim `10,000`-Shot Circuit-Level Decoding Benchmark (`cecc_stim_bposd_benchmark.py`, `[[96, 4, 22]]`, `3` Rounds, `Z` Basis)
+
+| Physical Circuit Error Rate ($p_{\mathrm{gate}}$) | Logical State Retention (`10,000` Shots) | Logical Error Rate (LER) | Decoder Breakdown (`CLEAN` / `BP` / `OSD0`) |
+| :---: | :---: | :---: | :--- |
+| **`p = 0.10%`** | **`9,997 / 10,000` (`99.97%`)** 🔒 | **`0.030%`** | `CLEAN: 772` / `BP: 8,050` / `OSD0: 1,178` |
+| **`p = 0.20%`** | **`9,979 / 10,000` (`99.79%`)** 🔒 | **`0.210%`** | `CLEAN: 48` / `BP: 7,627` / `OSD0: 2,325` |
+| **`p = 0.30%`** | **`9,905 / 10,000` (`99.05%`)** | **`0.950%`** | `CLEAN: 2` / `BP: 6,277` / `OSD0: 3,721` |
+
 ### D. Asymmetric Readout-Bottleneck & Conditional Gate Threshold Sweep (`cecc_quantum_asymmetric_L168.py` / `cecc_threshold_sweep_pmeas2.py`)
 To evaluate realistic quantum hardware where two-qubit gate fidelities are high ($p_{\mathrm{gate}} \approx 0.1\%$) while **qubit readout error is the primary bottleneck ($p_{\mathrm{meas}} = 1.0\% \sim 2.0\%$)**, `AsymmetricQuantumCircuitDEM` decouples gate/idle fault weights from ancilla/flag/final-data readout weights in the DEM prior LLR calculation.
 
