@@ -72,11 +72,11 @@ Simulating realistic quantum hardware where **every idle step, every 2-qubit CNO
 
 Three pre-compiled benchmark circuits are included in `circuits/` for immediate validation:
 
-| Exported Circuit File | Code Parameters `[[n, k, d_est]]` | Total Qubits (`Data + Ancilla + Flag`) | Memory Basis | File Size / Lines |
+| Exported Circuit File | Parameters `[[n, k, d_est]]` | Total Qubits | Stim DEM (`Detectors × Faults`) | `100,000` Shots Runtime |
 | :--- | :---: | :---: | :---: | :---: |
-| `circuits/cecc_qldpc_L48_R3_Z.stim` | `[[96, 4, 22]]` | `288 Qubits` (`96 + 192`) | `Z` (`\|0>_L`) | `77,323 B` (`986` lines) |
-| `circuits/cecc_qldpc_L48_R3_X.stim` | `[[96, 4, 22]]` | `288 Qubits` (`96 + 192`) | `X` (`\|+>_L`) | `77,240 B` (`986` lines) |
-| `circuits/cecc_qldpc_L168_R3_Z.stim` | `[[336, 4, 80]]` | `1,008 Qubits` (`336 + 672`) | `Z` (`\|0>_L`) | `283,170 B` (`3,146` lines) |
+| `circuits/cecc_qldpc_L48_R3_Z.stim` | `[[96, 4, 22]]` | `288 Qubits` | `576 × 11,683` (`PASS`) | **`1.47 s`** |
+| `circuits/cecc_qldpc_L48_R3_X.stim` | `[[96, 4, 22]]` | `288 Qubits` | `576 × 11,458` (`PASS`) | **`1.47 s`** |
+| `circuits/cecc_qldpc_L168_R3_Z.stim` | `[[336, 4, 80]]` | `1,008 Qubits` | `2,016 × 40,870` (`PASS`) | **`7.78 s`** |
 
 ### D. Asymmetric Readout-Bottleneck & Conditional Gate Threshold Sweep (`cecc_quantum_asymmetric_L168.py` / `cecc_threshold_sweep_pmeas2.py`)
 To evaluate realistic quantum hardware where two-qubit gate fidelities are high ($p_{\mathrm{gate}} \approx 0.1\%$) while **qubit readout error is the primary bottleneck ($p_{\mathrm{meas}} = 1.0\% \sim 2.0\%$)**, `AsymmetricQuantumCircuitDEM` decouples gate/idle fault weights from ancilla/flag/final-data readout weights in the DEM prior LLR calculation.
