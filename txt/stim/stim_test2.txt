@@ -1,0 +1,120 @@
+python cecc_export_stim.py --lift 48 --rounds 3 --noise 0.002 --basis Z --out cecc_qldpc_L48_R3_Z.stim
+================================================================================
+[Stim 回路エクスポート完了] -> 'cecc_qldpc_L48_R3_Z.stim' (2.0819 秒)
+================================================================================
+  ・符号パラメータ [[n, k, d_est]] : [[96, 4, 22]]
+  ・総量子ビット数 (データ+補助+フラッグ): 288 Qubits
+  ・ラウンド数 / 物理ノイズ率    : 3 Rounds / p = 0.002
+  ・出力ファイルサイズ             : 77,326 bytes (986 行)
+Traceback (most recent call last):
+  File "C:\Users\home\cecc_export_stim.py", line 269, in <module>
+    main()
+    ~~~~^^
+  File "C:\Users\home\cecc_export_stim.py", line 252, in main
+    dem = circuit.detector_error_model(decompose_errors=False)
+ValueError: The circuit contains non-deterministic detectors.
+
+To make an SVG picture of the problem, you can use the python API like this:
+    your_circuit.diagram('detslice-with-ops-svg', tick=range(16, 26), filter_coords=['D368', 'D408', 'D412', 'D454', 'D482', 'D522', 'D557', 'D564', 'D574', ])
+or the command line API like this:
+    stim diagram --in your_circuit_file.stim --type detslice-with-ops-svg --tick 16:26 --filter_coords D368:D408:D412:D454:D482:D522:D557:D564:D574 > output_image.svg
+
+This was discovered while analyzing an X-basis reset (RX) on:
+    qubit 239 [coords (47, 2, 1)]
+
+The collapse anti-commuted with these detectors/observables:
+    D368 [coords (8, 1, 2, 1)]
+    D408 [coords (18, 1, 2, 1)]
+    D412 [coords (19, 1, 2, 1)]
+    D454 [coords (29, 0, 2, 0)]
+    D482 [coords (36, 0, 2, 0)]
+    D522 [coords (46, 0, 2, 0)]
+    D557 [coords (29, 0, 3, 0)]
+    D564 [coords (36, 0, 3, 0)]
+    D574 [coords (46, 0, 3, 0)]
+
+The backward-propagating error sensitivity for D368 was:
+    Z8 [coords (8, 0, 0)]
+    Z9 [coords (9, 0, 0)]
+    Z19 [coords (19, 0, 0)]
+    Z152 [coords (8, 1, 1)]
+    Z201 [coords (9, 2, 1)]
+    Z211 [coords (19, 2, 1)]
+    Z218 [coords (26, 2, 1)]
+    Z228 [coords (36, 2, 1)]
+    Z229 [coords (37, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D408 was:
+    Z18 [coords (18, 0, 0)]
+    Z19 [coords (19, 0, 0)]
+    Z29 [coords (29, 0, 0)]
+    Z162 [coords (18, 1, 1)]
+    Z201 [coords (9, 2, 1)]
+    Z238 [coords (46, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D412 was:
+    Z19 [coords (19, 0, 0)]
+    Z20 [coords (20, 0, 0)]
+    Z30 [coords (30, 0, 0)]
+    Z163 [coords (19, 1, 1)]
+    Z192 [coords (0, 2, 1)]
+    Z202 [coords (10, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D454 was:
+    Z29 [coords (29, 0, 0)]
+    Z30 [coords (30, 0, 0)]
+    Z40 [coords (40, 0, 0)]
+    Z57 [coords (9, 1, 0)]
+    Z77 [coords (29, 1, 0)]
+    Z94 [coords (46, 1, 0)]
+    Z125 [coords (29, 0, 1)]
+    Z232 [coords (40, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D482 was:
+    Z36 [coords (36, 0, 0)]
+    Z37 [coords (37, 0, 0)]
+    Z47 [coords (47, 0, 0)]
+    Z53 [coords (5, 1, 0)]
+    Z64 [coords (16, 1, 0)]
+    Z84 [coords (36, 1, 0)]
+    Z132 [coords (36, 0, 1)]
+    Z198 [coords (6, 2, 1)]
+    Z209 [coords (17, 2, 1)]
+    Z229 [coords (37, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D522 was:
+    Z9 [coords (9, 0, 0)]
+    Z46 [coords (46, 0, 0)]
+    Z47 [coords (47, 0, 0)]
+    Z63 [coords (15, 1, 0)]
+    Z74 [coords (26, 1, 0)]
+    Z94 [coords (46, 1, 0)]
+    Z142 [coords (46, 0, 1)]
+    Z208 [coords (16, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D557 was:
+    Z125 [coords (29, 0, 1)]
+    Z232 [coords (40, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D564 was:
+    Z132 [coords (36, 0, 1)]
+    Z198 [coords (6, 2, 1)]
+    Z209 [coords (17, 2, 1)]
+    Z229 [coords (37, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+The backward-propagating error sensitivity for D574 was:
+    Z142 [coords (46, 0, 1)]
+    Z208 [coords (16, 2, 1)]
+    Z239 [coords (47, 2, 1)]
+
+Circuit stack trace:
+    during TICK layer #22 of 32
+    at instruction #695 [which is RX 192 193 194 195 196 197 198 199 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263 264 265 266 267 268 269 270 271 272 273 274 275 276 277 278 279 280 281 282 283 284 285 286 287]

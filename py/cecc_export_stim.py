@@ -28,8 +28,8 @@ class CECCStimExporter:
     def generate_stim_circuit_text(self, basis: str = "Z") -> str:
         """
         指定された論理基底（"Z" または "X"）の量子メモリ保持実験回路を Stim テキスト形式で生成する。
-        - basis="Z": |0>_L 初期化 -> Rラウンドのフラッグ付きスタビライザー測定 -> 最終 Z 測定 & 論理 Z_L 検証
-        - basis="X": |+>_L 初期化 -> Rラウンドのフラッグ付きスタビライザー測定 -> 最終 X 測定 & 論理 X_L 検証
+        - Z-スタビライザー補助・フラッグ: R (|0>) 初期化 -> CX data anc_z / CX anc_z flg_z -> M 測定
+        - X-スタビライザー補助・フラッグ: RX (|+>) 初期化 -> CX anc_x data / CX anc_x flg_x -> MX 測定
         """
         if basis not in ("Z", "X"):
             raise ValueError("basis must be 'Z' or 'X'")
@@ -37,19 +37,17 @@ class CECCStimExporter:
         n, m, R, p = self.n, self.m, self.R, self.p
         lines: list[str] = []
 
-        # 量子ビットインデックス定義
         data_q = list(range(0, n))
         anc_z_q = list(range(n, n + m))             # Z-スタビライザー補助 (Xエラー検出)
         flg_z_q = list(range(n + m, n + 2 * m))     # Z-フラッグ補助
         anc_x_q = list(range(n + 2 * m, n + 3 * m)) # X-スタビライザー補助 (Zエラー検出)
         flg_x_q = list(range(n + 3 * m, n + 4 * m)) # X-フラッグ補助
 
-        lines.append(f"# ============================================================================")
+        lines.append("# ============================================================================")
         lines.append(f"# Quantum CECC (Klein Quasi-Cyclic QLDPC) [[{n}, {self.k}, {self.code.est_distance}]] Stim Circuit")
         lines.append(f"# Rounds: {R} | Physical Circuit Noise p: {p} | Memory Basis: {basis}")
-        lines.append(f"# ============================================================================")
+        lines.append("# ============================================================================")
 
-        # 座標メタデータ（Stim SVG / 3D 可視化用）
         for i, q in enumerate(data_q):
             lines.append(f"QUBIT_COORDS({i % self.m}, {i // self.m}, 0) {q}")
         for i in range(m):
@@ -68,9 +66,7 @@ class CECCStimExporter:
             lines.append(f"DEPOLARIZE1({p}) {data_str}")
         lines.append("TICK")
 
-        # 測定履歴カウンタ（Stim の rec[-offset] 参照用）
         total_meas = 0
-        # round_meas_end[t] = (z_syn_end, z_flg_end, x_syn_end, x_flg_end)
         round_meas_offsets: list[tuple[int, int, int, int]] = []
 
         all_anc_str = " ".join(map(str, anc_z_q + flg_z_q + anc_x_q + flg_x_q))
@@ -82,18 +78,19 @@ class CECCStimExporter:
         # 2. R ラウンドのフラッグ付きスタビライザー抽出サイクル
         for t in range(R):
             lines.append(f"# --- Round {t + 1} / {R} ---")
-            # 補助・フラッグ量子ビットリセット（Xスタビライザー補助は RX で |+> 初期化）
-            lines.append(f"R {anc_z_str} {flg_z_str} {flg_x_str}")
-            lines.append(f"RX {anc_x_str}")
+            # Z系補助・フラッグは |0> リセット、X系補助・フラッグは |+> リセット
+            lines.append(f"R {anc_z_str} {flg_z_str}")
+            lines.append(f"RX {anc_x_str} {flg_x_str}")
             if p > 0:
                 lines.append(f"DEPOLARIZE1({p}) {data_str} {all_anc_str}")
             lines.append("TICK")
 
-            # フラッグ初期化 CNOT (anc -> flag)
+            # フラッグ初期化 CNOT: 双方とも anc が制御、flg が標的
+            # (Z系: |0>|0> -> |0>|0>, X系: |+>|+> -> |+>|+>)
             init_pairs = []
             for i in range(m):
                 init_pairs.extend([anc_z_q[i], flg_z_q[i]])
-                init_pairs.extend([flg_x_q[i], anc_x_q[i]])
+                init_pairs.extend([anc_x_q[i], flg_x_q[i]])
             ip_str = " ".join(map(str, init_pairs))
             lines.append(f"CX {ip_str}")
             if p > 0:
@@ -106,14 +103,13 @@ class CECCStimExporter:
                     mid_pairs = []
                     for i in range(m):
                         mid_pairs.extend([anc_z_q[i], flg_z_q[i]])
-                        mid_pairs.extend([flg_x_q[i], anc_x_q[i]])
+                        mid_pairs.extend([anc_x_q[i], flg_x_q[i]])
                     mp_str = " ".join(map(str, mid_pairs))
                     lines.append(f"CX {mp_str}")
                     if p > 0:
                         lines.append(f"DEPOLARIZE2({p}) {mp_str}")
                     lines.append("TICK")
 
-                # Z-スタビライザー (data -> anc_z) と X-スタビライザー (anc_x -> data) の CNOT
                 step_pairs = []
                 for c_idx in range(m):
                     step_pairs.extend([self.hz_checks[c_idx][step], anc_z_q[c_idx]])
@@ -124,10 +120,10 @@ class CECCStimExporter:
                     lines.append(f"DEPOLARIZE2({p}) {sp_str}")
                 lines.append("TICK")
 
-            # 測定エラー（X_ERROR / Z_ERROR）と射影測定
+            # 測定エラー（Z系は X_ERROR + M、X系は Z_ERROR + MX）
             if p > 0:
-                lines.append(f"X_ERROR({p}) {anc_z_str} {flg_z_str} {flg_x_str}")
-                lines.append(f"Z_ERROR({p}) {anc_x_str}")
+                lines.append(f"X_ERROR({p}) {anc_z_str} {flg_z_str}")
+                lines.append(f"Z_ERROR({p}) {anc_x_str} {flg_x_str}")
 
             lines.append(f"M {anc_z_str}")
             total_meas += m
@@ -141,7 +137,7 @@ class CECCStimExporter:
             total_meas += m
             x_syn_end = total_meas
 
-            lines.append(f"M {flg_x_str}")
+            lines.append(f"MX {flg_x_str}")
             total_meas += m
             x_flg_end = total_meas
 
@@ -149,15 +145,12 @@ class CECCStimExporter:
 
             # 検出器（DETECTOR）の登録
             for i in range(m):
-                # 1. Z-フラッグ検出器（常に 0 が期待値）
                 rec_fz = -(total_meas - (z_flg_end - m + i))
                 lines.append(f"DETECTOR({i}, 1, {t}, 1) rec[{rec_fz}]")
 
-                # 2. X-フラッグ検出器（常に 0 が期待値）
                 rec_fx = -(total_meas - (x_flg_end - m + i))
                 lines.append(f"DETECTOR({i}, 3, {t}, 2) rec[{rec_fx}]")
 
-                # 3. スタビライザー時間差分検出器
                 if t == 0:
                     if basis == "Z":
                         rec_sz = -(total_meas - (z_syn_end - m + i))
@@ -177,7 +170,7 @@ class CECCStimExporter:
 
             lines.append("TICK")
 
-        # 3. 最終データ量子ビットの破壊的射影測定 & 境界検出器 & 論理観測量 (OBSERVABLE_INCLUDE)
+        # 3. 最終データ量子ビットの破壊的射影測定 & 境界検出器 & 論理観測量
         lines.append("# --- Final Data Qubit Readout & Logical Observables ---")
         if p > 0:
             if basis == "Z":
@@ -192,7 +185,6 @@ class CECCStimExporter:
         total_meas += n
         data_meas_end = total_meas
 
-        # 最終ラウンドのスタビライザーとデータ測定パリティの整合検出器
         last_z_end, _, last_x_end, _ = round_meas_offsets[-1]
         if basis == "Z":
             for i in range(m):
@@ -200,7 +192,6 @@ class CECCStimExporter:
                 data_recs = [f"rec[{-(total_meas - (data_meas_end - n + q))}]" for q in self.hz_checks[i]]
                 lines.append(f"DETECTOR({i}, 0, {R}, 0) rec[{rec_last_syn}] " + " ".join(data_recs))
 
-            # k 個の論理 Z 演算子 (L_Z) を OBSERVABLE_INCLUDE として定義
             for obs_idx in range(self.k):
                 supp = np.flatnonzero(self.code.L_Z[obs_idx])
                 obs_recs = [f"rec[{-(total_meas - (data_meas_end - n + int(q)))}]" for q in supp]
@@ -211,7 +202,6 @@ class CECCStimExporter:
                 data_recs = [f"rec[{-(total_meas - (data_meas_end - n + q))}]" for q in self.hx_checks[i]]
                 lines.append(f"DETECTOR({i}, 2, {R}, 0) rec[{rec_last_syn}] " + " ".join(data_recs))
 
-            # k 個の論理 X 演算子 (L_X) を OBSERVABLE_INCLUDE として定義
             for obs_idx in range(self.k):
                 supp = np.flatnonzero(self.code.L_X[obs_idx])
                 obs_recs = [f"rec[{-(total_meas - (data_meas_end - n + int(q)))}]" for q in supp]
