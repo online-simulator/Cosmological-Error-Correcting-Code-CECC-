@@ -140,13 +140,8 @@ class SingleSectorBPOSD:
 
 
 class FastDecoupledStimDecoder:
-    """
-    【Z/X セクター自動分離型 Stim DEM デコーダ】
-    Stim の検出器座標 (y=0,1 が Z系、y=2,3 が X系) を利用して DEM を2つの独立した
-    低次元グラフ（変数数 約11,683 -> 約700）へ自動射影・縮約し、約100倍高速に復号する。
-    """
-
-    def __init__(self, dem: stim.DetectorErrorModel, bp_max_iter: int = 35, bp_alpha: float = 0.75):
+    def __init__(self, dem: stim.DetectorErrorModel, basis: str = "Z", bp_max_iter: int = 35, bp_alpha: float = 0.75):
+        self.basis = basis
         coords = dem.get_detector_coordinates()
         self.z_det_ids = sorted([d for d, c in coords.items() if c[1] in (0.0, 1.0)])
         self.x_det_ids = sorted([d for d, c in coords.items() if c[1] in (2.0, 3.0)])
@@ -181,41 +176,37 @@ class FastDecoupledStimDecoder:
                 if target.is_relative_detector_id():
                     d_id = target.val
                     if d_id in z_map:
-                        nid = z_map[d_id]
-                        z_set.symmetric_difference_update((nid,))
+                        z_set.symmetric_difference_update((z_map[d_id],))
                     elif d_id in x_map:
-                        nid = x_map[d_id]
-                        x_set.symmetric_difference_update((nid,))
+                        x_set.symmetric_difference_update((x_map[d_id],))
                 elif target.is_logical_observable_id():
                     obs_mask ^= 1 << target.val
 
-            # Z系とX系それぞれの独立した故障メカニズムとして登録
-            add_mech(z_mechs, tuple(sorted(z_set)), prob, obs_mask)
-            add_mech(x_mechs, tuple(sorted(x_set)), prob, obs_mask)
+            # 対象基底のセクターに対応する観測量フリップのみを登録
+            if self.basis == "Z":
+                add_mech(z_mechs, tuple(sorted(z_set)), prob, obs_mask)
+            else:
+                add_mech(x_mechs, tuple(sorted(x_set)), prob, obs_mask)
 
-        self.z_decoder = SingleSectorBPOSD(len(self.z_det_ids), z_mechs, bp_max_iter, bp_alpha)
-        self.x_decoder = SingleSectorBPOSD(len(self.x_det_ids), x_mechs, bp_max_iter, bp_alpha)
-        self.total_reduced_vars = self.z_decoder.n_vars + self.x_decoder.n_vars
+        if self.basis == "Z":
+            self.active_decoder = SingleSectorBPOSD(len(self.z_det_ids), z_mechs, bp_max_iter, bp_alpha)
+            self.active_det_ids = self.z_det_ids
+        else:
+            self.active_decoder = SingleSectorBPOSD(len(self.x_det_ids), x_mechs, bp_max_iter, bp_alpha)
+            self.active_det_ids = self.x_det_ids
+
+        self.total_reduced_vars = self.active_decoder.n_vars
 
     def decode_batch(self, dets_batch: np.ndarray) -> tuple[np.ndarray, dict]:
         shots = dets_batch.shape[0]
         pred_obs = np.zeros(shots, dtype=np.int32)
         counts = {"CLEAN": 0, "BP": 0, "OSD0": 0}
 
-        z_dets = dets_batch[:, self.z_det_ids].astype(np.uint8)
-        x_dets = dets_batch[:, self.x_det_ids].astype(np.uint8)
-
+        active_dets = dets_batch[:, self.active_det_ids].astype(np.uint8)
         for s in range(shots):
-            oz, mz = self.z_decoder.decode(z_dets[s])
-            ox, mx = self.x_decoder.decode(x_dets[s])
-            # Zメモリ実験では Z系デコーダの論理反転予測が主、Xメモリ実験では X系が主
-            pred_obs[s] = oz ^ ox
-            if mz == "OSD0" or mx == "OSD0":
-                counts["OSD0"] += 1
-            elif mz == "BP" or mx == "BP":
-                counts["BP"] += 1
-            else:
-                counts["CLEAN"] += 1
+            o_pred, mode = self.active_decoder.decode(active_dets[s])
+            pred_obs[s] = o_pred
+            counts[mode] += 1
 
         return pred_obs, counts
 
