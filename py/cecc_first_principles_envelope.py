@@ -52,7 +52,8 @@ def cecc_first_principles_bounds_with_floor(p_pct: float, L_arr: np.ndarray):
     haz_bulk_upper = (1.0 / LN2) * L_arr * (p_ratio ** (0.5 * (d_worst + 1.0)))
 
     # O(p^2) 残留境界フロア補正項 Λ_floor(p, L) = (1 + dS_0)^2 * (L / 168) * (p / p_th)^2
-    lambda_floor = (ONE_PLUS_DS0 ** 2) * (L_arr / 168.0) * (p_ratio ** 2)
+    R_ROUNDS = 3.0
+    lambda_floor = R_ROUNDS * (ONE_PLUS_DS0 ** 2) * (L_arr / 168.0) * (p_ratio ** 2)
 
     r_lower = 100.0 * (1.0 - np.exp(-haz_lower))
     r_upper = 100.0 * (1.0 - np.exp(-(haz_bulk_upper + lambda_floor)))
