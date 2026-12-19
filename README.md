@@ -93,6 +93,9 @@ By prioritizing the target stabilizer sector in each round alongside decoupled S
 | **`p = 0.20%`** | **`100.00%`** (`99.79%` @ 10k) 🔒 | **`99.60%`** (`498/500`, `0.40%` LER) 🔒 | **$\ge 99.39\% \sim 99.60\%$** |
 | **`p = 0.30%`** | **`98.80%`** (`99.05%` @ 10k) | **`99.40%`** (`497/500`, `0.60%` LER) 🔒 | **$\ge 98.20\% \sim 98.45\%$** |
 
+![First-Principles Envelope](img/cecc_first_principles_envelope.png)
+> *Figure 3: **First-Principles Sandwich Envelope \([r_{\mathrm{lower}}, r_{\mathrm{upper}}]\) vs. Google Stim Empirical Data (`L = 3 .. 168`, Zero Fitting Parameters)** — Derived exclusively from the Unified Master Equations (`M-1, M-3, M-4`) and zero-point energy invariants (\(\delta_{\mathrm{ZPE}}\), \(1 + dS_0\), and \(\ln(168 + 2\pi)\)), proving that 100% of empirical `Basis Z` and `Basis X` logical error rates obey \(r_{\mathrm{lower}}(p, L) \le r_{Z,X}(p, L) \le r_{\mathrm{upper}}(p, L)\) across \(p = 0.10\%\) (left) and \(p = 0.30\%\) (right).*
+
 ### D. Asymmetric Readout-Bottleneck & Conditional Gate Threshold Sweep (`cecc_quantum_asymmetric_L168.py` / `cecc_threshold_sweep_pmeas2.py`)
 To evaluate realistic quantum hardware where two-qubit gate fidelities are high ($p_{\mathrm{gate}} \approx 0.1\%$) while **qubit readout error is the primary bottleneck ($p_{\mathrm{meas}} = 1.0\% \sim 2.0\%$)**, `AsymmetricQuantumCircuitDEM` decouples gate/idle fault weights from ancilla/flag/final-data readout weights in the DEM prior LLR calculation.
 
@@ -137,6 +140,7 @@ CECC/
 ├── cecc_quantum_asymmetric_dem.py      # 非対称ノイズ（p_gate / p_meas 分離）厳密回路 DEM シミュレータ
 ├── cecc_quantum_asymmetric_L168.py     # 大規模スケール L = 168（[[336, 4, 80]], 1,008 Qubits）キャッシュ対応検証スクリプト
 ├── cecc_threshold_sweep_pmeas2.py      # \(p_{\mathrm{meas}} = 2.0\%\) 固定・条件付きゲートしきい値境界スイープスクリプト
+├── cecc_first_principles_envelope.py   # 統一マスター方程式からの第一原理論理エラー上下界サンドイッチ検証スクリプト
 ├── cecc_export_stim.py                 # Google Stim / PyMatching 回路エクスポータ（標準 .stim フォーマット出力）
 ├── CECC_v2.py                          # 理論検証・マルチスケール確率共鳴 (ω = 9/4) ベースラインスクリプト
 ├── circuits/
