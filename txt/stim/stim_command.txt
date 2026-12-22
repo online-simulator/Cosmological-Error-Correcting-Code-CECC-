@@ -1,0 +1,14 @@
+stim sample --in cecc_qldpc_L48_R3_Z.stim --shots 10 > l48_z.txt
+stim detect --in cecc_qldpc_L48_R3_Z.stim --shots 10 --obs_out_format 01 > l48_z_01.txt
+
+# 回路レベルの最小未検出論理エラー（graphlike）の重みを探索
+stim analyze_errors --in cecc_qldpc_L48_R3_Z.stim --fold_loops > l48_z.dem
+
+# タイムライン図（ゲート並列度と深さの確認）
+stim diagram --in cecc_qldpc_L48_R3_Z.stim --type timeline-svg > timeline_L48_Z.svg
+
+# 検出器スライス図（各ラウンドのスタビライザー構造の確認）
+stim diagram --in cecc_qldpc_L48_R3_Z.stim --type detslice-svg > detslice_L48_Z.svg
+
+python -c "import stim; c = stim.Circuit.from_file('cecc_qldpc_L48_R3_Z.stim'); print('Circuit distance (graphlike):', len(c.shortest_graphlike_error()))"
+python -c "import stim; c = stim.Circuit.from_file('cecc_qldpc_L48_R3_Z.stim'); errs = c.search_for_undetectable_logical_errors(dont_explore_detection_event_sets_with_size_above=6, dont_explore_edges_with_degree_above=6, canonicalize_circuit_errors=True); print('Circuit-level logical error weight:', len(errs))"
