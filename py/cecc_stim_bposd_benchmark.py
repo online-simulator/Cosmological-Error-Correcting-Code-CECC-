@@ -2,6 +2,7 @@ import argparse
 import math
 import time
 import numpy as np
+from numba import njit, prange
 from scipy.special import gamma, zeta
 import stim
 
@@ -17,10 +18,8 @@ LN2 = math.log(2.0)
 LOG2_E = 1.0 / LN2
 EULER_GAMMA = 0.5772156649015329
 
-
 def _xi_adelic(s: float) -> float:
     return (PI ** (-s / 2.0)) * float(gamma(s / 2.0)) * float(zeta(s))
-
 
 XI_DIGITAL = _xi_adelic(LOG2_E)
 XI_ANALOG = _xi_adelic(2.0)
@@ -32,282 +31,289 @@ C_K = math.log10(E) / (2.0 - LOG2_E)
 
 # master.md 第1.3節: アデール情報剛性定数 κ_adelic ~ 2.60799810
 KAPPA_ADELIC = (4.0 * C_K * ZPE) / LN2
-DELTA_KAPPA = KAPPA_ADELIC - 2.5                                            # ~ 0.10799810
-
-# ケプラー変換比 α_Kepler ~ 0.74048 & 零点エネルギー LLR シフト
 ALPHA_KEPLER = PI / (3.0 * math.sqrt(2.0))
 ZPE_LLR_SHIFT = DELTA_ZPE / LN2                                             # ~ 0.00392706
 
 
-class FastBitpackedMasterEqDecoder_v6:
+# ==============================================================================
+# 2. Numba LLVM 機械語コンパイル済みコア関数群 (@njit)
+# ==============================================================================
+@njit(fastmath=True)
+def _jit_solve_osd0(
+    det_vec: np.ndarray,
+    target_llr: np.ndarray,
+    H_col_ptr: np.ndarray,
+    H_col_rows: np.ndarray,
+    obs_effects: np.ndarray,
+    n_checks: int,
+    n_vars: int,
+) -> int:
     """
-    【CECC v6.0: O(1) DEM辞書 ＋ 高速ベクトル化BP ＋ uint64 SIMD OSD-0 デコーダ】
-    1. Layer 1 (CLEAN): シンドロームゼロ即決
-    2. Layer 2 (LOOKUP_W12): DEM 単一・二重故障ハッシュ辞書による O(1) 即時復元
-    3. Layer 3 (BP): v4.2 の2段階アデール正規化 (α_Kepler -> 0.85) ＋ 動的停滞監視
-       （np.argpartition を廃止し、マスク付き 2-pass np.min で高速化）
-    4. Layer 4 (OSD0): uint64 64ビットブロックパック SIMD 演算による高速 GF(2) ガウス消去
+    【LLVM 機械語コンパイル済み uint64 ワード並列 GF(2) OSD-0】
+    - メモリアロケーションを最小化し、64ビット整数配列上のワード単位 XOR でガウス消去を実行。
     """
+    order = np.argsort(target_llr)
+    n_words = (n_vars + 63) // 64
+    packed = np.zeros((n_checks, n_words), dtype=np.uint64)
+    rhs = det_vec.copy()
 
-    def __init__(
-        self,
-        n_checks: int,
-        mech_dict: dict[tuple[int, ...], list],
-        bp_max_iter: int = 35,
-        stall_patience: int = 6,
-        use_master_eq_opt: bool = True,
-        use_dynamic_stall_stop: bool = True,
-        max_w2_lookup_vars: int = 1200,
-    ):
-        self.n_checks = n_checks
-        self.bp_max_iter = bp_max_iter
-        self.stall_patience = stall_patience
-        self.use_master_eq_opt = use_master_eq_opt
-        self.use_dynamic_stall_stop = use_dynamic_stall_stop
+    # 列を LLR 昇順に並べ替えつつ uint64 ビット行列へ直接格納（CSR列走査）
+    for j in range(n_vars):
+        orig_c = order[j]
+        w_idx = j >> 6
+        b_mask = np.uint64(1) << np.uint64(j & 63)
+        start = H_col_ptr[orig_c]
+        end = H_col_ptr[orig_c + 1]
+        for idx in range(start, end):
+            r_id = H_col_rows[idx]
+            packed[r_id, w_idx] |= b_mask
 
-        # 確率降順（事前LLR昇順）にソートして保持（辞書構築と列順序の効率化）
-        items = sorted(mech_dict.items(), key=lambda kv: kv[1][0], reverse=True)
-        self.n_vars = len(items)
-        self.H = np.zeros((self.n_checks, self.n_vars), dtype=np.uint8)
-        probs = np.zeros(self.n_vars, dtype=np.float64)
-        det_weights = np.zeros(self.n_vars, dtype=np.float64)
-        self.obs_effects = np.zeros(self.n_vars, dtype=np.uint8)
+    pivots = np.empty(n_checks, dtype=np.int32)
+    n_pivots = 0
+    r = 0
 
-        col_syns: list[int] = []
-        for j, (dets, (p_val, o_mask)) in enumerate(items):
-            probs[j] = np.clip(p_val, 1e-8, 0.49)
-            self.obs_effects[j] = o_mask
-            det_weights[j] = float(len(dets))
-            syn_int = 0
-            for d_id in dets:
-                self.H[d_id, j] = 1
-                syn_int |= 1 << int(d_id)
-            col_syns.append(syn_int)
+    for c in range(n_vars):
+        if r >= n_checks:
+            break
+        w_idx = c >> 6
+        b_mask = np.uint64(1) << np.uint64(c & 63)
 
-        # Master Equation M-1 繰り込み事前 LLR（v4.2 と完全同一の数理仕様）
-        base_llr = np.log((1.0 - probs) / probs)
-        if self.use_master_eq_opt:
-            density_scale = max(1.0, (self.n_vars / max(1, self.n_checks)) / 4.0)
-            self.prior_llr = base_llr - (ZPE_LLR_SHIFT * density_scale) * (det_weights - 2.0)
-        else:
-            self.prior_llr = base_llr
-
-        # ----------------------------------------------------------------------
-        # Layer 2: O(1) DEM シンドロームハッシュ辞書（Weight-1 & 主要 Weight-2）
-        # ----------------------------------------------------------------------
-        self.syndrome_table: dict[int, int] = {0: 0}
-        self._build_dem_lookup_table(col_syns, probs, max_w2_vars=max_w2_lookup_vars)
-
-        # ----------------------------------------------------------------------
-        # Layer 3: 高速 Min-Sum BP 用タナーグラフ構造
-        # ----------------------------------------------------------------------
-        check_idx, var_idx = np.nonzero(self.H)
-        self.n_edges = len(check_idx)
-        self.var_idx = var_idx
-
-        ce_list = [np.flatnonzero(check_idx == c) for c in range(self.n_checks)]
-        ve_list = [np.flatnonzero(var_idx == v) for v in range(self.n_vars)]
-
-        self.max_c_deg = max((len(ce) for ce in ce_list), default=1)
-        self.pad_ce = np.full((self.n_checks, self.max_c_deg), self.n_edges, dtype=np.int32)
-        for i, ce in enumerate(ce_list):
-            self.pad_ce[i, : len(ce)] = ce
-
-        self.max_v_deg = max((len(ve) for ve in ve_list), default=1)
-        self.pad_ve = np.full((self.n_vars, self.max_v_deg), self.n_edges, dtype=np.int32)
-        for j, ve in enumerate(ve_list):
-            self.pad_ve[j, : len(ve)] = ve
-
-        self._check_arange = np.arange(self.n_checks)
-
-        # ----------------------------------------------------------------------
-        # Layer 4: OSD-0 用事前計算構造（uint64 ブロックサイズ等）
-        # ----------------------------------------------------------------------
-        self.n_words = (self.n_vars + 63) // 64
-        self._word_indices = np.arange(self.n_vars, dtype=np.int32) // 64
-        self._bit_shifts = (np.arange(self.n_vars, dtype=np.uint64) % 64)
-        self._bit_masks = np.uint64(1) << self._bit_shifts
-
-    def _build_dem_lookup_table(self, col_syns: list[int], probs: np.ndarray, max_w2_vars: int):
-        """
-        DEM 故障メカニズムの確率優先 O(1) シンドローム辞書を構築する。
-        同一シンドロームに複数パターンが衝突した場合は、結合発生確率が高い方を優先保持する。
-        """
-        best_prob: dict[int, float] = {0: 1.0}
-        table = self.syndrome_table
-        obs_eff = self.obs_effects
-
-        # 1. 全 Weight-1 故障を登録
-        for j, s1 in enumerate(col_syns):
-            p1 = float(probs[j])
-            if s1 not in best_prob or p1 > best_prob[s1]:
-                best_prob[s1] = p1
-                table[s1] = int(obs_eff[j])
-
-        # 2. 確率上位 max_w2_vars 個の故障ペア（Weight-2）を登録
-        n_w2 = min(self.n_vars, max_w2_vars)
-        for j1 in range(n_w2):
-            s1 = col_syns[j1]
-            p1 = float(probs[j1])
-            o1 = int(obs_eff[j1])
-            for j2 in range(j1 + 1, n_w2):
-                s12 = s1 ^ col_syns[j2]
-                p12 = p1 * float(probs[j2])
-                if s12 not in best_prob or p12 > best_prob[s12]:
-                    best_prob[s12] = p12
-                    table[s12] = o1 ^ int(obs_eff[j2])
-
-    def _solve_osd0_uint64_simd(self, det_vec: np.ndarray, target_llr: np.ndarray) -> int:
-        """
-        【uint64 64ビットブロックパック SIMD 演算による超高速 GF(2) OSD-0】
-        - 行列 H[:, order] を 64ビット幅の uint64 配列 (n_checks, n_words) へ一括パック。
-        - ガウス・ジョルダン消去法の行 XOR を 64列同時（SIMD命令）で実行し、
-          Python 整数オブジェクトの生成・シフトオーバーヘッドを完全に排除する。
-        """
-        n_checks, n_vars, n_words = self.n_checks, self.n_vars, self.n_words
-        order = np.argsort(target_llr)
-
-        # H[:, order] を (n_checks, n_words) の uint64 ビットパック行列へ高速変換
-        H_ord = self.H[:, order]  # (n_checks, n_vars) uint8
-        pad_cols = n_words * 64 - n_vars
-        if pad_cols > 0:
-            H_padded = np.pad(H_ord, ((0, 0), (0, pad_cols)), mode="constant")
-        else:
-            H_padded = H_ord
-
-        # packbits(..., bitorder='little') -> 連続メモリ化 -> view(uint64)
-        packed_bytes = np.ascontiguousarray(np.packbits(H_padded, axis=1, bitorder="little"))
-        packed_u64 = packed_bytes.view(np.uint64)
-        rhs = det_vec.copy()
-
-        pivots = []
-        r = 0
-        for c in range(n_vars):
-            if r >= n_checks:
+        p = -1
+        for i in range(r, n_checks):
+            if (packed[i, w_idx] & b_mask) != np.uint64(0):
+                p = i
                 break
-            w_idx = c >> 6
-            b_mask = np.uint64(1) << np.uint64(c & 63)
+        if p == -1:
+            continue
 
-            col_words = packed_u64[r:, w_idx]
-            nz = np.flatnonzero(col_words & b_mask)
-            if len(nz) == 0:
-                continue
+        if p != r:
+            for w in range(n_words):
+                tmp = packed[r, w]
+                packed[r, w] = packed[p, w]
+                packed[p, w] = tmp
+            tmp_rhs = rhs[r]
+            rhs[r] = rhs[p]
+            rhs[p] = tmp_rhs
 
-            p = int(nz[0]) + r
-            if p != r:
-                packed_u64[[r, p]] = packed_u64[[p, r]]
-                rhs[r], rhs[p] = rhs[p], rhs[r]
+        pivots[n_pivots] = c
+        n_pivots += 1
 
-            pivots.append(c)
+        # ピボット行以外の該当行をワード単位で一括 XOR
+        for i in range(n_checks):
+            if i != r and ((packed[i, w_idx] & b_mask) != np.uint64(0)):
+                for w in range(w_idx, n_words):
+                    packed[i, w] ^= packed[r, w]
+                rhs[i] ^= rhs[r]
+        r += 1
 
-            # ピボット行以外の該当行を uint64 ブロック単位で C レベル一括 XOR
-            target_mask = (packed_u64[:, w_idx] & b_mask) != 0
-            target_mask[r] = False
-            if np.any(target_mask):
-                packed_u64[target_mask] ^= packed_u64[r]
-                if rhs[r]:
-                    rhs[target_mask] ^= 1
-
-            r += 1
-
-        pred_obs = 0
-        obs_eff = self.obs_effects
-        for ri, pc in enumerate(pivots):
-            if rhs[ri]:
-                pred_obs ^= int(obs_eff[int(order[pc])])
-        return pred_obs
-
-    def decode(self, det_vec: np.ndarray, syn_int: int) -> tuple[int, str]:
-        # 1. Layer 1 & Layer 2: CLEAN (0) および O(1) DEM シンドローム辞書照合
-        if syn_int == 0:
-            return 0, "CLEAN"
-        hit_obs = self.syndrome_table.get(syn_int)
-        if hit_obs is not None:
-            return hit_obs, "LOOKUP"
-
-        # 2. Layer 3: v4.2 適応型 Normalized Min-Sum BP（2-pass 高速最小値抽出）
-        init_syn_weight = int(np.sum(det_vec))
-        n_checks, n_vars, n_edges = self.n_checks, self.n_vars, self.n_edges
-        syn_sign = 1.0 - 2.0 * det_vec.astype(np.float64)
-
-        v2c = np.full(n_edges + 1, 1e9, dtype=np.float64)
-        v2c[:n_edges] = self.prior_llr[self.var_idx]
-        c2v = np.zeros(n_edges + 1, dtype=np.float64)
-
-        post_llr = self.prior_llr.copy()
-        best_llr = post_llr.copy()
-        min_residual_syn = init_syn_weight
-        stall_counter = 0
-        early_stopped = False
-        c_idx = self._check_arange
-        anneal_switch = self.bp_max_iter // 2
-
-        for it in range(self.bp_max_iter):
-            if self.use_master_eq_opt:
-                alpha = ALPHA_KEPLER if it < anneal_switch else 0.85
-            else:
-                alpha = 0.75
-
-            v2c_ce = v2c[self.pad_ce]
-            signs = np.where(v2c_ce < 0.0, -1.0, 1.0)
-            abs_vals = np.abs(v2c_ce)
-
-            total_sign = np.prod(signs, axis=1, keepdims=True) * syn_sign[:, None]
-            excl_sign = total_sign * signs
-
-            # argpartition より高速な 2-pass 最小値抽出
-            min1_idx = np.argmin(abs_vals, axis=1)
-            min1_val = abs_vals[c_idx, min1_idx]
-            abs_vals[c_idx, min1_idx] = 1e9
-            min2_val = np.min(abs_vals, axis=1)
-
-            excl_min = np.broadcast_to(min1_val[:, None], abs_vals.shape).copy()
-            excl_min[c_idx, min1_idx] = min2_val
-
-            c2v[self.pad_ce] = alpha * excl_sign * excl_min
-            c2v[n_edges] = 0.0
-
-            c2v_ve = c2v[self.pad_ve]
-            post_llr = self.prior_llr + np.sum(c2v_ve, axis=1)
-
-            hard_est = (post_llr < 0.0).astype(np.uint8)
-            res_syn_vec = ((self.H @ hard_est) ^ det_vec) & 1
-            res_weight = int(np.sum(res_syn_vec))
-
-            if res_weight == 0:
-                pred_obs = 0
-                for j in np.flatnonzero(hard_est):
-                    pred_obs ^= int(self.obs_effects[int(j)])
-                return pred_obs, "BP"
-
-            # 単調減衰条件 K(d,g) > 0 に基づく動的停滞監視（v4.2 同一）
-            if res_weight < min_residual_syn:
-                min_residual_syn = res_weight
-                best_llr = post_llr.copy()
-                stall_counter = 0
-            else:
-                stall_counter += 1
-
-            if (
-                self.use_master_eq_opt
-                and self.use_dynamic_stall_stop
-                and it >= 6
-                and stall_counter >= self.stall_patience
-            ):
-                early_stopped = True
-                break
-
-            v2c[self.pad_ve] = post_llr[:, None] - c2v_ve
-            v2c[n_edges] = 1e9
-
-        # 3. Layer 4: uint64 SIMD 高速 OSD-0（最良時点 LLR を使用）
-        target_llr = best_llr if self.use_master_eq_opt else post_llr
-        pred_obs = self._solve_osd0_uint64_simd(det_vec, target_llr)
-        tag = "OSD0_STALL" if early_stopped else "OSD0"
-        return pred_obs, tag
+    pred_obs = 0
+    for ri in range(n_pivots):
+        if rhs[ri] != 0:
+            pc = pivots[ri]
+            pred_obs ^= int(obs_effects[order[pc]])
+    return pred_obs
 
 
-class AdaptiveDecoupledStimDecoder_v6:
+@njit(fastmath=True)
+def _jit_decode_single_shot(
+    det_vec: np.ndarray,
+    prior_llr: np.ndarray,
+    check_ptr: np.ndarray,
+    check_edges: np.ndarray,
+    check_vars: np.ndarray,
+    var_ptr: np.ndarray,
+    var_edges: np.ndarray,
+    H_col_ptr: np.ndarray,
+    H_col_rows: np.ndarray,
+    obs_effects: np.ndarray,
+    n_checks: int,
+    n_vars: int,
+    n_edges: int,
+    bp_max_iter: int,
+    stall_patience: int,
+    use_master_eq_opt: bool,
+    use_dynamic_stall_stop: bool,
+    alpha_kepler: float,
+) -> tuple[int, int]:
+    """
+    単一ショットの適応型 Min-Sum BP + OSD-0 復号（戻り値: (pred_obs, mode_code)）
+    mode_code: 0=CLEAN, 1=BP, 2=OSD0, 3=OSD0_STALL
+    """
+    init_syn_weight = 0
+    for i in range(n_checks):
+        init_syn_weight += int(det_vec[i])
+    if init_syn_weight == 0:
+        return 0, 0
+
+    v2c = np.empty(n_edges, dtype=np.float64)
+    for e in range(n_edges):
+        v2c[e] = prior_llr[check_vars[e]]
+    c2v = np.zeros(n_edges, dtype=np.float64)
+
+    post_llr = prior_llr.copy()
+    best_llr = prior_llr.copy()
+    min_residual_syn = init_syn_weight
+    stall_counter = 0
+    early_stopped = False
+    anneal_switch = bp_max_iter // 2
+
+    res_syn = np.empty(n_checks, dtype=np.uint8)
+
+    for it in range(bp_max_iter):
+        if use_master_eq_opt:
+            alpha = alpha_kepler if it < anneal_switch else 0.85
+        else:
+            alpha = 0.75
+
+        # 1. Check-to-Variable (C2V) CSR高速走査（アロケーションゼロ）
+        for c in range(n_checks):
+            start = check_ptr[c]
+            end = check_ptr[c + 1]
+            total_sign = -1.0 if det_vec[c] != 0 else 1.0
+            min1 = 1e18
+            min2 = 1e18
+            min1_e = -1
+
+            for idx in range(start, end):
+                e = check_edges[idx]
+                val = v2c[e]
+                if val < 0.0:
+                    total_sign = -total_sign
+                    aval = -val
+                else:
+                    aval = val
+
+                if aval < min1:
+                    min2 = min1
+                    min1 = aval
+                    min1_e = e
+                elif aval < min2:
+                    min2 = aval
+
+            for idx in range(start, end):
+                e = check_edges[idx]
+                val = v2c[e]
+                sgn = -total_sign if val < 0.0 else total_sign
+                mag = min2 if e == min1_e else min1
+                c2v[e] = alpha * sgn * mag
+
+        # 2. Variable-to-Check (V2C) & 事後 LLR 更新
+        for v in range(n_vars):
+            start = var_ptr[v]
+            end = var_ptr[v + 1]
+            s_llr = prior_llr[v]
+            for idx in range(start, end):
+                s_llr += c2v[var_edges[idx]]
+            post_llr[v] = s_llr
+            for idx in range(start, end):
+                e = var_edges[idx]
+                v2c[e] = s_llr - c2v[e]
+
+        # 3. 残差シンドローム計算（CSR列走査）
+        for c in range(n_checks):
+            res_syn[c] = det_vec[c]
+        for v in range(n_vars):
+            if post_llr[v] < 0.0:
+                c_start = H_col_ptr[v]
+                c_end = H_col_ptr[v + 1]
+                for idx in range(c_start, c_end):
+                    res_syn[H_col_rows[idx]] ^= 1
+
+        res_weight = 0
+        for c in range(n_checks):
+            res_weight += int(res_syn[c])
+
+        if res_weight == 0:
+            pred_obs = 0
+            for v in range(n_vars):
+                if post_llr[v] < 0.0:
+                    pred_obs ^= int(obs_effects[v])
+            return pred_obs, 1
+
+        # 単調減衰条件 K(d,g) > 0 に基づく動的停滞監視
+        if res_weight < min_residual_syn:
+            min_residual_syn = res_weight
+            for v in range(n_vars):
+                best_llr[v] = post_llr[v]
+            stall_counter = 0
+        else:
+            stall_counter += 1
+
+        if (
+            use_master_eq_opt
+            and use_dynamic_stall_stop
+            and it >= 6
+            and stall_counter >= stall_patience
+        ):
+            early_stopped = True
+            break
+
+    # 4. OSD-0 フォールバック
+    target_llr = best_llr if use_master_eq_opt else post_llr
+    pred_obs = _jit_solve_osd0(
+        det_vec, target_llr, H_col_ptr, H_col_rows, obs_effects, n_checks, n_vars
+    )
+    mode_code = 3 if early_stopped else 2
+    return pred_obs, mode_code
+
+
+@njit(parallel=True, fastmath=True)
+def _jit_decode_batch_parallel(
+    active_dets: np.ndarray,
+    prior_llr: np.ndarray,
+    check_ptr: np.ndarray,
+    check_edges: np.ndarray,
+    check_vars: np.ndarray,
+    var_ptr: np.ndarray,
+    var_edges: np.ndarray,
+    H_col_ptr: np.ndarray,
+    H_col_rows: np.ndarray,
+    obs_effects: np.ndarray,
+    n_checks: int,
+    n_vars: int,
+    n_edges: int,
+    bp_max_iter: int,
+    stall_patience: int,
+    use_master_eq_opt: bool,
+    use_dynamic_stall_stop: bool,
+    alpha_kepler: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """全ショットを CPU 全コアで並列実行するトップレベル @njit 関数"""
+    shots = active_dets.shape[0]
+    pred_obs = np.zeros(shots, dtype=np.int32)
+    modes = np.zeros(shots, dtype=np.int32)
+
+    for s in prange(shots):
+        o_pred, m_code = _jit_decode_single_shot(
+            active_dets[s],
+            prior_llr,
+            check_ptr,
+            check_edges,
+            check_vars,
+            var_ptr,
+            var_edges,
+            H_col_ptr,
+            H_col_rows,
+            obs_effects,
+            n_checks,
+            n_vars,
+            n_edges,
+            bp_max_iter,
+            stall_patience,
+            use_master_eq_opt,
+            use_dynamic_stall_stop,
+            alpha_kepler,
+        )
+        pred_obs[s] = o_pred
+        modes[s] = m_code
+
+    return pred_obs, modes
+
+
+# ==============================================================================
+# 3. デコーダラッパークラス & ベンチマーク
+# ==============================================================================
+class NumbaMasterEqStimDecoder_v7:
     def __init__(
         self,
         dem: stim.DetectorErrorModel,
@@ -316,9 +322,13 @@ class AdaptiveDecoupledStimDecoder_v6:
         stall_patience: int = 6,
         use_master_eq_opt: bool = True,
         use_dynamic_stall_stop: bool = True,
-        max_w2_lookup_vars: int = 1200,
     ):
         self.basis = basis
+        self.bp_max_iter = bp_max_iter
+        self.stall_patience = stall_patience
+        self.use_master_eq_opt = use_master_eq_opt
+        self.use_dynamic_stall_stop = use_dynamic_stall_stop
+
         coords = dem.get_detector_coordinates()
         self.z_det_ids = sorted([d for d, c in coords.items() if c[1] in (0.0, 1.0)])
         self.x_det_ids = sorted([d for d, c in coords.items() if c[1] in (2.0, 3.0)])
@@ -365,83 +375,126 @@ class AdaptiveDecoupledStimDecoder_v6:
                 add_mech(x_mechs, tuple(sorted(x_set)), prob, obs_mask)
 
         if self.basis == "Z":
-            self.active_decoder = FastBitpackedMasterEqDecoder_v6(
-                len(self.z_det_ids),
-                z_mechs,
-                bp_max_iter,
-                stall_patience,
-                use_master_eq_opt,
-                use_dynamic_stall_stop,
-                max_w2_lookup_vars,
-            )
             self.active_det_ids = self.z_det_ids
+            self._build_csr_structures(len(self.z_det_ids), z_mechs)
         else:
-            self.active_decoder = FastBitpackedMasterEqDecoder_v6(
-                len(self.x_det_ids),
-                x_mechs,
-                bp_max_iter,
-                stall_patience,
-                use_master_eq_opt,
-                use_dynamic_stall_stop,
-                max_w2_lookup_vars,
-            )
             self.active_det_ids = self.x_det_ids
+            self._build_csr_structures(len(self.x_det_ids), x_mechs)
+
+    def _build_csr_structures(self, n_checks: int, mech_dict: dict[tuple[int, ...], list]):
+        self.n_checks = n_checks
+        items = list(mech_dict.items())
+        self.n_vars = len(items)
+
+        probs = np.zeros(self.n_vars, dtype=np.float64)
+        det_weights = np.zeros(self.n_vars, dtype=np.float64)
+        self.obs_effects = np.zeros(self.n_vars, dtype=np.uint8)
+
+        # 列優先 CSR (H_col_ptr, H_col_rows) とエッジ一覧の構築
+        col_rows_list: list[int] = []
+        self.H_col_ptr = np.zeros(self.n_vars + 1, dtype=np.int32)
+        check_edge_buckets: list[list[int]] = [[] for _ in range(n_checks)]
+        var_edge_buckets: list[list[int]] = [[] for _ in range(self.n_vars)]
+        edge_vars: list[int] = []
+
+        edge_id = 0
+        for j, (dets, (p_val, o_mask)) in enumerate(items):
+            probs[j] = np.clip(p_val, 1e-8, 0.49)
+            self.obs_effects[j] = o_mask
+            det_weights[j] = float(len(dets))
+            for d_id in dets:
+                col_rows_list.append(d_id)
+                check_edge_buckets[d_id].append(edge_id)
+                var_edge_buckets[j].append(edge_id)
+                edge_vars.append(j)
+                edge_id += 1
+            self.H_col_ptr[j + 1] = len(col_rows_list)
+
+        self.H_col_rows = np.array(col_rows_list, dtype=np.int32)
+        self.n_edges = edge_id
+        self.check_vars = np.array(edge_vars, dtype=np.int32)
+
+        # 行優先 CSR (check_ptr, check_edges)
+        self.check_ptr = np.zeros(n_checks + 1, dtype=np.int32)
+        flat_ce: list[int] = []
+        for c in range(n_checks):
+            flat_ce.extend(check_edge_buckets[c])
+            self.check_ptr[c + 1] = len(flat_ce)
+        self.check_edges = np.array(flat_ce, dtype=np.int32)
+
+        # 変数優先 CSR (var_ptr, var_edges)
+        self.var_ptr = np.zeros(self.n_vars + 1, dtype=np.int32)
+        flat_ve: list[int] = []
+        for v in range(self.n_vars):
+            flat_ve.extend(var_edge_buckets[v])
+            self.var_ptr[v + 1] = len(flat_ve)
+        self.var_edges = np.array(flat_ve, dtype=np.int32)
+
+        # Master Equation M-1 繰り込み事前 LLR
+        base_llr = np.log((1.0 - probs) / probs)
+        if self.use_master_eq_opt:
+            density_scale = max(1.0, (self.n_vars / max(1, self.n_checks)) / 4.0)
+            self.prior_llr = base_llr - (ZPE_LLR_SHIFT * density_scale) * (det_weights - 2.0)
+        else:
+            self.prior_llr = base_llr
 
     def decode_batch(self, dets_batch: np.ndarray) -> tuple[np.ndarray, dict]:
-        shots = dets_batch.shape[0]
-        pred_obs = np.zeros(shots, dtype=np.int32)
-        counts = {"CLEAN": 0, "LOOKUP": 0, "BP": 0, "OSD0": 0, "OSD0_STALL": 0}
-
-        active_dets = dets_batch[:, self.active_det_ids].astype(np.uint8)
-        n_checks = active_dets.shape[1]
-
-        # 全ショットのシンドローム整数キーを高速一括生成
-        if n_checks <= 64:
-            powers = np.uint64(1) << np.arange(n_checks, dtype=np.uint64)
-            syn_ints = (active_dets.astype(np.uint64) @ powers).tolist()
-        else:
-            n_chunks = (n_checks + 63) // 64
-            pad_len = n_chunks * 64 - n_checks
-            padded = np.pad(active_dets, ((0, 0), (0, pad_len)), mode="constant") if pad_len > 0 else active_dets
-            u64_bytes = np.ascontiguousarray(np.packbits(padded, axis=1, bitorder="little"))
-            u64_mat = u64_bytes.view(np.uint64)
-            syn_ints = []
-            for row_u64 in u64_mat:
-                val = 0
-                for c_idx in range(n_chunks - 1, -1, -1):
-                    val = (val << 64) | int(row_u64[c_idx])
-                syn_ints.append(val)
-
-        dec = self.active_decoder
-        for s in range(shots):
-            o_pred, mode = dec.decode(active_dets[s], syn_ints[s])
-            pred_obs[s] = o_pred
-            counts[mode] += 1
-
+        active_dets = np.ascontiguousarray(dets_batch[:, self.active_det_ids], dtype=np.uint8)
+        pred_obs, modes = _jit_decode_batch_parallel(
+            active_dets,
+            self.prior_llr,
+            self.check_ptr,
+            self.check_edges,
+            self.check_vars,
+            self.var_ptr,
+            self.var_edges,
+            self.H_col_ptr,
+            self.H_col_rows,
+            self.obs_effects,
+            self.n_checks,
+            self.n_vars,
+            self.n_edges,
+            self.bp_max_iter,
+            self.stall_patience,
+            self.use_master_eq_opt,
+            self.use_dynamic_stall_stop,
+            ALPHA_KEPLER,
+        )
+        counts = {
+            "CLEAN": int(np.sum(modes == 0)),
+            "BP": int(np.sum(modes == 1)),
+            "OSD0": int(np.sum(modes == 2)),
+            "OSD0_STALL": int(np.sum(modes == 3)),
+        }
         return pred_obs, counts
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CECC v6.0 (O(1) DEM辞書 + 64bitパックSIMD OSD-0) 検証")
+    parser = argparse.ArgumentParser(description="CECC v7.0 Numba JIT (@njit + 並列SIMD) 超高速検証")
     parser.add_argument("--lift", type=int, default=48)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--shots", type=int, default=2000)
+    parser.add_argument("--shots", type=int, default=10000)
     parser.add_argument("--basis", choices=["Z", "X"], default="Z")
-    parser.add_argument("--patience", type=int, default=6, help="動的停滞打ち切りまでの許容反復数")
-    parser.add_argument("--w2-vars", type=int, default=1200, help="O(1)辞書に登録する上位故障変数数")
-    parser.add_argument("--compare-v3", action="store_true", help="v3ベースライン（辞書なし・標準BP+OSD）と比較")
+    parser.add_argument("--patience", type=int, default=6)
+    parser.add_argument("--compare-v3", action="store_true", help="v3 Pythonベースラインと比較")
     args = parser.parse_args()
 
     qcecc = QuantumCECC_BP_OSD(lift_size=args.lift, bp_max_iter=35, bp_alpha=0.75)
     print("=" * 102)
     print(
-        f"【CECC v6.0 高速ハイブリッド適応デコーダ検証】 [[{qcecc.n_qubits}, {qcecc.k_logical}, {qcecc.est_distance}]] "
+        f"【CECC v7.0 Numba LLVM 機械語コンパイル並列検証】 [[{qcecc.n_qubits}, {qcecc.k_logical}, {qcecc.est_distance}]] "
         f"(L={args.lift}, {args.rounds}R, Basis {args.basis}, {args.shots:,} shots)"
     )
-    print(
-        "  ・アーキテクチャ: Layer1(CLEAN) + Layer2(O(1) DEM辞書) + Layer3(v4.2適応BP) + Layer4(uint64 SIMD OSD-0)"
-    )
+    print("  ・アーキテクチャ: CSR ゼロアロケーション Min-Sum BP + uint64 ワード並列 OSD-0 (@njit parallel=True)")
     print("=" * 102)
+
+    # 初回 JIT コンパイルのウォームアップ（2ショットだけ先にコンパイルさせる）
+    t_jit = time.perf_counter()
+    exp_w = CECCStimExporter(qcecc, num_rounds=args.rounds, p_noise=0.001)
+    dem_w = stim.Circuit(exp_w.generate_stim_circuit_text(basis=args.basis)).detector_error_model(decompose_errors=False)
+    dec_w = NumbaMasterEqStimDecoder_v7(dem_w, basis=args.basis, stall_patience=args.patience)
+    dec_w.decode_batch(np.zeros((2, dem_w.num_detectors), dtype=np.uint8))
+    print(f"  ・Numba LLVM JIT コンパイル完了時間: {time.perf_counter() - t_jit:.2f} 秒\n")
 
     for p_noise in [0.001, 0.002, 0.003]:
         exporter = CECCStimExporter(qcecc, num_rounds=args.rounds, p_noise=p_noise)
@@ -455,27 +508,23 @@ def main():
         for k in range(dem.num_observables):
             actual_obs |= obs[:, k].astype(np.int32) << k
 
-        t_init = time.perf_counter()
-        dec_v6 = AdaptiveDecoupledStimDecoder_v6(
+        dec_v7 = NumbaMasterEqStimDecoder_v7(
             dem,
             basis=args.basis,
             stall_patience=args.patience,
             use_master_eq_opt=True,
             use_dynamic_stall_stop=True,
-            max_w2_lookup_vars=args.w2_vars,
         )
-        dt_init = time.perf_counter() - t_init
-
         t0 = time.perf_counter()
-        pred_v6, cnt_v6 = dec_v6.decode_batch(dets)
-        dt_v6 = time.perf_counter() - t0
-        err_v6 = int(np.sum(pred_v6 != actual_obs))
-        ler_v6 = err_v6 / args.shots * 100.0
+        pred_v7, cnt_v7 = dec_v7.decode_batch(dets)
+        dt_v7 = time.perf_counter() - t0
+        err_v7 = int(np.sum(pred_v7 != actual_obs))
+        ler_v7 = err_v7 / args.shots * 100.0
 
         print(
-            f"[v6.0 Hybrid] p={p_noise*100:4.2f}% | 保持: {args.shots - err_v6:,}/{args.shots:,} "
-            f"(LER: {ler_v6:5.3f}%) | 復号時間: {dt_v6:6.2f}s (辞書構築 {dt_init:.2f}s) | "
-            f"[CLEAN:{cnt_v6['CLEAN']} 辞書:{cnt_v6['LOOKUP']} BP:{cnt_v6['BP']} OSD0:{cnt_v6['OSD0']} 停滞OSD0:{cnt_v6['OSD0_STALL']}]"
+            f"[v7.0 NumbaJIT] p={p_noise*100:4.2f}% | 保持: {args.shots - err_v7:,}/{args.shots:,} "
+            f"(LER: {ler_v7:5.3f}%) | 復号時間: {dt_v7:6.3f}s ({args.shots / max(dt_v7, 1e-6):,.0f} shots/s) | "
+            f"[CLEAN:{cnt_v7['CLEAN']} BP:{cnt_v7['BP']} OSD0:{cnt_v7['OSD0']} 停滞OSD0:{cnt_v7['OSD0_STALL']}]"
         )
 
         if args.compare_v3:
@@ -487,10 +536,10 @@ def main():
             dt_v3 = time.perf_counter() - t1
             err_v3 = int(np.sum(pred_v3 != actual_obs))
             ler_v3 = err_v3 / args.shots * 100.0
-            speedup = dt_v3 / max(dt_v6, 1e-6)
+            speedup = dt_v3 / max(dt_v7, 1e-6)
             print(
-                f"  └─ [v3 Original] LER: {ler_v3:5.3f}% | 時間: {dt_v3:6.2f}s | "
-                f"v6.0高速化倍率: {speedup:5.2f}x [CLEAN:{cnt_v3['CLEAN']} BP:{cnt_v3['BP']} OSD0:{cnt_v3['OSD0']}]"
+                f"  └─ [v3 Python ] LER: {ler_v3:5.3f}% | 時間: {dt_v3:6.2f}s | "
+                f"v7.0高速化倍率: {speedup:6.1f}x [CLEAN:{cnt_v3['CLEAN']} BP:{cnt_v3['BP']} OSD0:{cnt_v3['OSD0']}]"
             )
     print("=" * 102)
 
