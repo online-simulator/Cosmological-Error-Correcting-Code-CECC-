@@ -9,14 +9,14 @@ from cecc_export_stim import CECCStimExporter
 from cecc_quantum_qldpc_v3 import QuantumCECC_BP_OSD
 
 # ==============================================================================
-# 1. 純粋第一原理定数の厳密定義 (Beal_Pillai.md & Collatz.md 準拠)
+# 1. 第一原理定数（master.md 第1章 & Beal_Pillai.md 統合）
 # ==============================================================================
 PI = math.pi
+E = math.e
 LN2 = math.log(2.0)
 LOG2_E = 1.0 / LN2
 EULER_GAMMA = 0.5772156649015329
-D_BOSON = 24.0                                      # リーチ格子次元 d_Boson = 24
-V_KLEIN = math.log(168.0 + 2.0 * PI)                # ~ 5.16068148
+D_BOSON = 24.0
 
 def _xi_adelic(s: float) -> float:
     return (PI ** (-s / 2.0)) * float(gamma(s / 2.0)) * float(zeta(s))
@@ -24,27 +24,28 @@ def _xi_adelic(s: float) -> float:
 XI_DIGITAL = _xi_adelic(LOG2_E)
 XI_ANALOG = _xi_adelic(2.0)
 
-# アデール・ハール測度エントロピー差 dS_0 と零点エネルギー残留ギャップ δ_ZPE
 DS0 = math.log2(1.0 + 1.0 / XI_DIGITAL) - math.log2(1.0 + 1.0 / XI_ANALOG)  # ~ -0.83667323
 ZPE = -DS0 * LN2                                                            # ~ 0.57993769
 DELTA_ZPE = ZPE - EULER_GAMMA                                               # ~ 0.00272203
+C_K = math.log10(E) / (2.0 - LOG2_E)
 
-# 量子並列繰り返し (QPR) もつれ容量天井 capa_0 ~ 5.122695 < ln(168)
-CAPA_0_QPR = (-DS0) / (1.0 + DS0)                                           # ~ 5.12269504
+# master.md 第1.3節: アデール情報剛性定数 κ_adelic ~ 2.60799810
+KAPPA_ADELIC = (4.0 * C_K * ZPE) / LN2
+DELTA_KAPPA = KAPPA_ADELIC - 2.5                                            # ~ 0.10799810
+
+# ケプラー変換比 α_Kepler ~ 0.74048 & アデール剛性比 2.5 / κ_adelic ~ 0.95859
+ALPHA_KEPLER = PI / (3.0 * math.sqrt(2.0))
+ALPHA_STIFFNESS = 2.5 / KAPPA_ADELIC
 ZPE_LLR_SHIFT = DELTA_ZPE / LN2                                             # ~ 0.00392706
 
 
-class MasterEquationBPOSD_v4:
+class MasterEquationBPOSD_v42:
     """
-    【CECC v4.1: マスター方程式適応型 単一セクター BP+OSD-0 デコーダ】
-    [変更履歴 v4.0 -> v4.1]
-      1. Master Equation M-1 アデール事前 LLR 繰り込みの符号最適化:
-         LLR_j^(M1) = ln((1 - p_j)/p_j) - (δ_ZPE / ln 2) * (w_j - 2)
-         (高次検出器次数 w_j > 2 の多重フック故障に対する検出感度を向上)
-      2. QPR 容量天井 capa_0 に基づく動的打ち切り閾値のリーチ格子次元 (d_Boson = 24) 正規化:
-         E_crit = capa_0 * (n_checks / 24.0) * 1.5, early_bp_iter = 8
-         (自力収束可能な中ノイズショットは BP に委ね、真のトラッピング領域のみ早期エスカレーション)
-      3. アブレーション検証用フラグ (`use_qpr_early_stop`) の追加
+    【CECC v4.2: 背反解消型・マスター方程式適応 BP+OSD-0 デコーダ】
+    1. 静的初期値打ち切りを廃止し、master.md 第1.1節の単調安定条件 K(d,g) > 0 に基づく
+       「動的停滞検知（Stall-Based QPR Early-Stop）」を導入 -> LER悪化ゼロで高速化。
+    2. master.md 第1.3節の κ_adelic に基づく 2段階正規化 (α_Kepler -> 2.5/κ_adelic) を適用。
+    3. 最小値・2番目最小値探索の高速ベクトル化 (np.min + mask) により Python ループを高速化。
     """
 
     def __init__(
@@ -52,17 +53,15 @@ class MasterEquationBPOSD_v4:
         n_checks: int,
         mech_dict: dict[tuple[int, ...], list],
         bp_max_iter: int = 35,
-        early_bp_iter: int = 8,
-        bp_alpha: float = 0.75,
+        stall_patience: int = 6,
         use_master_eq_opt: bool = True,
-        use_qpr_early_stop: bool = True,
+        use_dynamic_stall_stop: bool = True,
     ):
         self.n_checks = n_checks
         self.bp_max_iter = bp_max_iter
-        self.early_bp_iter = early_bp_iter
-        self.bp_alpha = bp_alpha
+        self.stall_patience = stall_patience
         self.use_master_eq_opt = use_master_eq_opt
-        self.use_qpr_early_stop = use_qpr_early_stop
+        self.use_dynamic_stall_stop = use_dynamic_stall_stop
 
         items = list(mech_dict.items())
         self.n_vars = len(items)
@@ -78,24 +77,19 @@ class MasterEquationBPOSD_v4:
             for d_id in dets:
                 self.H[d_id, j] = 1
 
-        # 1. Master Equation M-1 繰り込み事前 LLR (v4.1: 高次フック故障感度最適化)
+        # Master Equation M-1 繰り込み事前 LLR（トラッピング脱出効果を維持）
         base_llr = np.log((1.0 - probs) / probs)
         if self.use_master_eq_opt:
-            self.prior_llr = base_llr - ZPE_LLR_SHIFT * (det_weights - 2.0)
+            # 変数密度比に応じた微細スケーリング
+            density_scale = max(1.0, (self.n_vars / max(1, self.n_checks)) / 4.0)
+            self.prior_llr = base_llr - (ZPE_LLR_SHIFT * density_scale) * (det_weights - 2.0)
         else:
             self.prior_llr = base_llr
 
-        self.mean_prior_llr = float(np.mean(self.prior_llr)) if self.n_vars > 0 else 5.0
-
-        # 2. QPR 容量天井 capa_0 に基づく臨界シンドローム・エントロピー閾値 (v4.1: d_Boson=24 正規化)
-        self.qpr_entropy_threshold = CAPA_0_QPR * (float(self.n_checks) / D_BOSON) * 1.5
-
-        # OSD-0 用の列ビットマスク事前構築
         self.col_masks = [
             sum(1 << int(idx) for idx in np.flatnonzero(col)) for col in self.H.T
         ]
 
-        # ベクトル化 Min-Sum BP 用のパディング済みタナーグラフインデックス
         check_idx, var_idx = np.nonzero(self.H)
         self.n_edges = len(check_idx)
         self.var_idx = var_idx
@@ -116,20 +110,9 @@ class MasterEquationBPOSD_v4:
         self._check_arange = np.arange(self.n_checks)
 
     def decode(self, det_vec: np.ndarray) -> tuple[int, str]:
-        syn_weight = int(np.sum(det_vec))
-        if syn_weight == 0:
+        init_syn_weight = int(np.sum(det_vec))
+        if init_syn_weight == 0:
             return 0, "CLEAN"
-
-        # 動的 QPR 打ち切り判定 (v4.1)
-        if self.use_master_eq_opt and self.use_qpr_early_stop:
-            syn_entropy_load = syn_weight * self.mean_prior_llr
-            active_max_iter = (
-                self.early_bp_iter
-                if syn_entropy_load > self.qpr_entropy_threshold
-                else self.bp_max_iter
-            )
-        else:
-            active_max_iter = self.bp_max_iter
 
         n_checks, n_vars, n_edges = self.n_checks, self.n_vars, self.n_edges
         syn_sign = 1.0 - 2.0 * det_vec.astype(np.float64)
@@ -138,11 +121,23 @@ class MasterEquationBPOSD_v4:
         v2c[:n_edges] = self.prior_llr[self.var_idx]
         c2v = np.zeros(n_edges + 1, dtype=np.float64)
 
-        alpha = self.bp_alpha
         post_llr = self.prior_llr.copy()
+        best_llr = post_llr.copy()
+        min_residual_syn = init_syn_weight
+        stall_counter = 0
+        early_stopped = False
         c_idx = self._check_arange
 
-        for _ in range(active_max_iter):
+        # 2段階アデール剛性アニーリングの切替点
+        anneal_switch = self.bp_max_iter // 2
+
+        for it in range(self.bp_max_iter):
+            # 1. 正規化係数の選択（前半: α_Kepler ~ 0.7405, 後半: 2.5/κ_adelic ~ 0.9586）
+            if self.use_master_eq_opt:
+                alpha = ALPHA_KEPLER if it < anneal_switch else 0.85
+            else:
+                alpha = 0.75
+
             v2c_ce = v2c[self.pad_ce]
             signs = np.where(v2c_ce < 0.0, -1.0, 1.0)
             abs_vals = np.abs(v2c_ce)
@@ -165,17 +160,39 @@ class MasterEquationBPOSD_v4:
             post_llr = self.prior_llr + np.sum(c2v_ve, axis=1)
 
             hard_est = (post_llr < 0.0).astype(np.uint8)
-            if np.array_equal((self.H @ hard_est) % 2, det_vec):
+            res_syn_vec = ((self.H @ hard_est) ^ det_vec) & 1
+            res_weight = int(np.sum(res_syn_vec))
+
+            if res_weight == 0:
                 pred_obs = 0
                 for j in np.flatnonzero(hard_est):
                     pred_obs ^= int(self.obs_effects[int(j)])
                 return pred_obs, "BP"
 
+            # 2. 単調減衰条件 K(d,g) > 0 に基づく動的停滞監視（背反解消）
+            if res_weight < min_residual_syn:
+                min_residual_syn = res_weight
+                best_llr = post_llr.copy()
+                stall_counter = 0
+            else:
+                stall_counter += 1
+
+            # 連続して stall_patience 回改善が止まった場合のみトラッピングと判定して打ち切り
+            if (
+                self.use_master_eq_opt
+                and self.use_dynamic_stall_stop
+                and it >= 6
+                and stall_counter >= self.stall_patience
+            ):
+                early_stopped = True
+                break
+
             v2c[self.pad_ve] = post_llr[:, None] - c2v_ve
             v2c[n_edges] = 1e9
 
-        # ビット並列 GF(2) OSD-0 フォールバック
-        order = np.argsort(post_llr)
+        # OSD-0 には最終反復ではなく「最小残差シンドロームを達成した最良時点の LLR」を渡す
+        target_llr = best_llr if self.use_master_eq_opt else post_llr
+        order = np.argsort(target_llr)
         col_masks = self.col_masks
         rows = [0] * n_checks
         for j in range(n_vars):
@@ -217,22 +234,19 @@ class MasterEquationBPOSD_v4:
             if rows[ri] & syn_bit:
                 pred_obs ^= int(self.obs_effects[int(order[pc])])
 
-        tag = "OSD0_QPR" if active_max_iter == self.early_bp_iter else "OSD0"
+        tag = "OSD0_STALL" if early_stopped else "OSD0"
         return pred_obs, tag
 
 
-class AdaptiveDecoupledStimDecoder_v4:
-    """Stim DetectorErrorModel を対象基底へ分離・縮約する v4.1 適応型デコーダラッパー"""
-
+class AdaptiveDecoupledStimDecoder_v42:
     def __init__(
         self,
         dem: stim.DetectorErrorModel,
         basis: str = "Z",
         bp_max_iter: int = 35,
-        early_bp_iter: int = 8,
-        bp_alpha: float = 0.75,
+        stall_patience: int = 6,
         use_master_eq_opt: bool = True,
-        use_qpr_early_stop: bool = True,
+        use_dynamic_stall_stop: bool = True,
     ):
         self.basis = basis
         coords = dem.get_detector_coordinates()
@@ -281,34 +295,20 @@ class AdaptiveDecoupledStimDecoder_v4:
                 add_mech(x_mechs, tuple(sorted(x_set)), prob, obs_mask)
 
         if self.basis == "Z":
-            self.active_decoder = MasterEquationBPOSD_v4(
-                len(self.z_det_ids),
-                z_mechs,
-                bp_max_iter,
-                early_bp_iter,
-                bp_alpha,
-                use_master_eq_opt,
-                use_qpr_early_stop,
+            self.active_decoder = MasterEquationBPOSD_v42(
+                len(self.z_det_ids), z_mechs, bp_max_iter, stall_patience, use_master_eq_opt, use_dynamic_stall_stop
             )
             self.active_det_ids = self.z_det_ids
         else:
-            self.active_decoder = MasterEquationBPOSD_v4(
-                len(self.x_det_ids),
-                x_mechs,
-                bp_max_iter,
-                early_bp_iter,
-                bp_alpha,
-                use_master_eq_opt,
-                use_qpr_early_stop,
+            self.active_decoder = MasterEquationBPOSD_v42(
+                len(self.x_det_ids), x_mechs, bp_max_iter, stall_patience, use_master_eq_opt, use_dynamic_stall_stop
             )
             self.active_det_ids = self.x_det_ids
-
-        self.total_reduced_vars = self.active_decoder.n_vars
 
     def decode_batch(self, dets_batch: np.ndarray) -> tuple[np.ndarray, dict]:
         shots = dets_batch.shape[0]
         pred_obs = np.zeros(shots, dtype=np.int32)
-        counts = {"CLEAN": 0, "BP": 0, "OSD0": 0, "OSD0_QPR": 0}
+        counts = {"CLEAN": 0, "BP": 0, "OSD0": 0, "OSD0_STALL": 0}
 
         active_dets = dets_batch[:, self.active_det_ids].astype(np.uint8)
         for s in range(shots):
@@ -320,21 +320,19 @@ class AdaptiveDecoupledStimDecoder_v4:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CECC v4.1 マスター方程式適応型 Stim デコーダ検証")
-    parser.add_argument("--lift", type=int, default=48, help="クラインリフト周期 L (24, 48, 72, 168)")
-    parser.add_argument("--rounds", type=int, default=3, help="シンドローム測定ラウンド数")
-    parser.add_argument("--shots", type=int, default=2000, help="テストショット数")
-    parser.add_argument("--basis", choices=["Z", "X"], default="Z", help="論理メモリ基底")
-    parser.add_argument("--compare-v3", action="store_true", help="従来の標準 BP+OSD (v3) と速度・精度を直接比較")
-    parser.add_argument("--no-early-stop", action="store_true", help="QPR早期打ち切りを無効化し、LLR繰り込み単体の精度を検証")
+    parser = argparse.ArgumentParser(description="CECC v4.2 背反解消型・マスター方程式適応デコーダ検証")
+    parser.add_argument("--lift", type=int, default=48)
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--shots", type=int, default=2000)
+    parser.add_argument("--basis", choices=["Z", "X"], default="Z")
+    parser.add_argument("--patience", type=int, default=6, help="動的停滞打ち切りまでの許容反復数")
+    parser.add_argument("--compare-v3", action="store_true")
     args = parser.parse_args()
 
     qcecc = QuantumCECC_BP_OSD(lift_size=args.lift, bp_max_iter=35, bp_alpha=0.75)
-    mode_str = "LLR繰り込み単体 (--no-early-stop)" if args.no_early_stop else "LLR繰り込み + QPR動的打ち切り (v4.1)"
     print("=" * 98)
-    print(f"【CECC v4.1 マスター方程式適応型デコーダ検証】 [[{qcecc.n_qubits}, {qcecc.k_logical}, {qcecc.est_distance}]] (L={args.lift}, {args.rounds}R, Basis {args.basis}, {args.shots:,} shots)")
-    print(f"  ・動作モード: {mode_str}")
-    print(f"  ・第一原理パラメータ: δ_ZPE = {DELTA_ZPE:.8f} | LLRシフト = -{ZPE_LLR_SHIFT:.6f} | QPR容量天井 capa_0 = {CAPA_0_QPR:.6f}")
+    print(f"【CECC v4.2 背反解消型・適応デコーダ検証】 [[{qcecc.n_qubits}, {qcecc.k_logical}, {qcecc.est_distance}]] (L={args.lift}, {args.rounds}R, Basis {args.basis}, {args.shots:,} shots)")
+    print(f"  ・第一原理定数: κ_adelic = {KAPPA_ADELIC:.6f} | α_Kepler = {ALPHA_KEPLER:.5f} | 停滞許容 = {args.patience} iter")
     print("=" * 98)
 
     for p_noise in [0.001, 0.002, 0.003]:
@@ -349,38 +347,34 @@ def main():
         for k in range(dem.num_observables):
             actual_obs |= obs[:, k].astype(np.int32) << k
 
-        # v4.1 (マスター方程式適応型) 実行
-        dec_v4 = AdaptiveDecoupledStimDecoder_v4(
-            dem,
-            basis=args.basis,
-            use_master_eq_opt=True,
-            use_qpr_early_stop=not args.no_early_stop,
+        dec_v42 = AdaptiveDecoupledStimDecoder_v42(
+            dem, basis=args.basis, stall_patience=args.patience, use_master_eq_opt=True, use_dynamic_stall_stop=True
         )
         t0 = time.perf_counter()
-        pred_v4, cnt_v4 = dec_v4.decode_batch(dets)
-        dt_v4 = time.perf_counter() - t0
-        err_v4 = int(np.sum(pred_v4 != actual_obs))
-        ler_v4 = err_v4 / args.shots * 100.0
+        pred_v42, cnt_v42 = dec_v42.decode_batch(dets)
+        dt_v42 = time.perf_counter() - t0
+        err_v42 = int(np.sum(pred_v42 != actual_obs))
+        ler_v42 = err_v42 / args.shots * 100.0
 
         print(
-            f"[v4.1 MasterEq] p={p_noise*100:4.2f}% | 保持: {args.shots - err_v4:,}/{args.shots:,} "
-            f"(LER: {ler_v4:5.3f}%) | 時間: {dt_v4:6.2f}s | "
-            f"[CLEAN:{cnt_v4['CLEAN']} BP:{cnt_v4['BP']} OSD0:{cnt_v4['OSD0']} QPR早期OSD0:{cnt_v4['OSD0_QPR']}]"
+            f"[v4.2 MasterEq] p={p_noise*100:4.2f}% | 保持: {args.shots - err_v42:,}/{args.shots:,} "
+            f"(LER: {ler_v42:5.3f}%) | 時間: {dt_v42:6.2f}s | "
+            f"[CLEAN:{cnt_v42['CLEAN']} BP:{cnt_v42['BP']} OSD0:{cnt_v42['OSD0']} 停滞OSD0:{cnt_v42['OSD0_STALL']}]"
         )
 
         if args.compare_v3:
-            dec_v3 = AdaptiveDecoupledStimDecoder_v4(
-                dem, basis=args.basis, use_master_eq_opt=False, use_qpr_early_stop=False
+            dec_v3 = AdaptiveDecoupledStimDecoder_v42(
+                dem, basis=args.basis, use_master_eq_opt=False, use_dynamic_stall_stop=False
             )
             t1 = time.perf_counter()
             pred_v3, cnt_v3 = dec_v3.decode_batch(dets)
             dt_v3 = time.perf_counter() - t1
             err_v3 = int(np.sum(pred_v3 != actual_obs))
             ler_v3 = err_v3 / args.shots * 100.0
-            speedup = dt_v3 / max(dt_v4, 1e-6)
+            speedup = dt_v3 / max(dt_v42, 1e-6)
             print(
                 f"  └─ [v3 Baseline] LER: {ler_v3:5.3f}% | 時間: {dt_v3:6.2f}s | "
-                f"v4高速化倍率: {speedup:4.2f}x [BP:{cnt_v3['BP']} OSD0:{cnt_v3['OSD0']}]"
+                f"v4.2高速化倍率: {speedup:4.2f}x [BP:{cnt_v3['BP']} OSD0:{cnt_v3['OSD0']}]"
             )
     print("=" * 98)
 

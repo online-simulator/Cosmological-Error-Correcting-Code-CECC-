@@ -478,7 +478,7 @@ python cecc_stim_bposd_benchmark_v4_1.py --lift 96 --rounds 3 --shots 2000 --bas
 [v4.1 MasterEq] p=0.10% | 保持: 2,000/2,000 (LER: 0.000%) | 時間: 412.25s | [CLEAN:13 BP:1793 OSD0:194 QPR早期OSD0:0]
   └─ [v3 Baseline] LER: 0.000% | 時間: 344.56s | v4高速化倍率: 0.84x [BP:1778 OSD0:209]
 [v4.1 MasterEq] p=0.20% | 保持: 2,000/2,000 (LER: 0.000%) | 時間: 33077.61s | [CLEAN:0 BP:1427 OSD0:573 QPR早期OSD0:0]
-  └─ [v3 Baseline] LER: 0.000% | 時間: 761.25s | v4高速化倍率: 0.02x [BP:1404 OSD0:596]
+  └─ [v3 Baseline] LER: 0.000% | 時間: 761.25s | v4高速化倍率: ERROR [BP:1404 OSD0:596]
 [v4.1 MasterEq] p=0.30% | 保持: 1,996/2,000 (LER: 0.200%) | 時間: 919.61s | [CLEAN:0 BP:1011 OSD0:989 QPR早期OSD0:0]
   └─ [v3 Baseline] LER: 0.150% | 時間: 899.57s | v4高速化倍率: 0.98x [BP:1025 OSD0:975]
 ==================================================================================================
@@ -492,7 +492,7 @@ python cecc_stim_bposd_benchmark_v4_1.py --lift 96 --rounds 3 --shots 2000 --bas
 [v4.1 MasterEq] p=0.10% | 保持: 2,000/2,000 (LER: 0.000%) | 時間: 283.64s | [CLEAN:12 BP:1822 OSD0:166 QPR早期OSD0:0]
   └─ [v3 Baseline] LER: 0.000% | 時間: 215.63s | v4高速化倍率: 0.76x [BP:1842 OSD0:146]
 [v4.1 MasterEq] p=0.20% | 保持: 2,000/2,000 (LER: 0.000%) | 時間: 434.14s | [CLEAN:0 BP:1529 OSD0:471 QPR早期OSD0:0]
-  └─ [v3 Baseline] LER: 0.000% | 時間: 32802.16s | v4高速化倍率: 75.56x [BP:1517 OSD0:483]
+  └─ [v3 Baseline] LER: 0.000% | 時間: 32802.16s | v4高速化倍率: ERROR [BP:1517 OSD0:483]
 [v4.1 MasterEq] p=0.30% | 保持: 1,996/2,000 (LER: 0.200%) | 時間: 700.69s | [CLEAN:0 BP:1239 OSD0:761 QPR早期OSD0:0]
   └─ [v3 Baseline] LER: 0.000% | 時間: 623.18s | v4高速化倍率: 0.89x [BP:1245 OSD0:755]
 ==================================================================================================
@@ -509,7 +509,7 @@ python cecc_stim_bposd_benchmark_v4_1.py --lift 72 --rounds 3 --shots 2000 --bas
 [v4.1 MasterEq] p=0.20% | 保持: 1,998/2,000 (LER: 0.100%) | 時間: 407.89s | [CLEAN:0 BP:1528 OSD0:472 QPR早期OSD0:0]
   └─ [v3 Baseline] LER: 0.100% | 時間: 376.75s | v4高速化倍率: 0.92x [BP:1504 OSD0:496]
 [v4.1 MasterEq] p=0.30% | 保持: 1,995/2,000 (LER: 0.250%) | 時間: 482.32s | [CLEAN:0 BP:1191 OSD0:809 QPR早期OSD0:0]
-  └─ [v3 Baseline] LER: 0.250% | 時間: 2848.25s | v4高速化倍率: 5.91x [BP:1193 OSD0:807]
+  └─ [v3 Baseline] LER: 0.250% | 時間: 2848.25s | v4高速化倍率: ERROR [BP:1193 OSD0:807]
 ==================================================================================================
 
 python cecc_stim_bposd_benchmark_v4_1.py --lift 72 --rounds 3 --shots 2000 --basis X --compare-v3 --no-early-stop
