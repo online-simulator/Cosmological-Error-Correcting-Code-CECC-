@@ -1,0 +1,23 @@
+python cecc_stim_bposd_benchmark_v7_1.py --lift 72 --rounds 3 --shots 2000 --basis Y
+usage: cecc_stim_bposd_benchmark_v7_1.py [-h] [--lift LIFT] [--lift-sweep START END STEP] [--rounds ROUNDS]
+                                         [--shots SHOTS] [--basis {Z,X,BOTH}] [--osd-order {0,1}]
+                                         [--p-list P_LIST [P_LIST ...]] [--csv-out CSV_OUT]
+cecc_stim_bposd_benchmark_v7_1.py: error: argument --basis: invalid choice: 'Y' (choose from 'Z', 'X', 'BOTH')
+
+
+
+
+# 1. Z基底・X基底の両方を L = 3 .. 168 (3刻み) で一括スイープ＆CSV保存
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 168 3 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --csv-out cecc_v71_sweep_results.csv
+
+# 2. p = 0.10% ~ 0.60% のしきい値スイープを特定の L で行う場合
+python cecc_stim_bposd_benchmark_v7_1.py --lift 168 --rounds 3 --shots 2000 --basis BOTH --p-list 0.001 0.002 0.003 0.004 0.005 0.006
+
+# 3. 1+2（＋強制終了対策のリダイレクト・UTF-8変換）
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 168 3 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1.csv > cecc_stim_bposd_benchmark_v7_1.txt
+
+# 4. --lift-sweep start end step
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 72 3 --rounds 3 --shots 2000 --basis BOTH --osd-order 0 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o0_1.csv > cecc_stim_bposd_benchmark_v7_1_o0_1.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 72 3 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o1_1.csv > cecc_stim_bposd_benchmark_v7_1_o1_1.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 72 204 12 --rounds 3 --shots 2000 --basis BOTH --osd-order 0 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o0_2.csv > cecc_stim_bposd_benchmark_v7_1_o0_2.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 72 204 12 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o1_2.csv > cecc_stim_bposd_benchmark_v7_1_o1_2.txt
