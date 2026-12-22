@@ -1,0 +1,16 @@
+python cecc_stim_bposd_benchmark_v5_1.py --lift 72 --rounds 3 --shots 2000 --basis Y
+usage: cecc_stim_bposd_benchmark_v5_1.py [-h] [--lift LIFT] [--rounds ROUNDS] [--shots SHOTS] [--basis {Z,X}]
+                                         [--patience PATIENCE] [--chunk CHUNK]
+cecc_stim_bposd_benchmark_v5_1.py: error: argument --basis: invalid choice: 'Y' (choose from 'Z', 'X')
+
+
+
+
+python cecc_stim_bposd_benchmark_v5_1.py --lift 72 --rounds 3 --shots 2000 --basis Z
+==================================================================================================
+【CECC v5.1 キャッシュ最適テンソルBP ＋ ベクトル化OSD-0検証】 [[144, 4, 32]] (L=72, 3R, Basis Z, 2,000 shots)
+==================================================================================================
+[v5.1 FastCache] p=0.10% | 保持: 2,000/2,000 (LER: 0.000%) | 時間: 389.75s | [CLEAN:49 BP:1565 OSD0:68 停滞OSD0:385]
+[v5.1 FastCache] p=0.20% | 保持: 1,998/2,000 (LER: 0.100%) | 時間: 733.44s | [CLEAN:0 BP:1243 OSD0:73 停滞OSD0:752]
+[v5.1 FastCache] p=0.30% | 保持: 1,995/2,000 (LER: 0.250%) | 時間: 971.69s | [CLEAN:0 BP:943 OSD0:85 停滞OSD0:1031]
+==================================================================================================

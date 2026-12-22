@@ -1,0 +1,16 @@
+python cecc_stim_bposd_benchmark_v5.py --lift 72 --rounds 3 --shots 2000 --basis Y
+usage: cecc_stim_bposd_benchmark_v5.py [-h] [--lift LIFT] [--rounds ROUNDS] [--shots SHOTS] [--basis {Z,X}] [--patience PATIENCE]
+                                       [--chunk CHUNK]
+cecc_stim_bposd_benchmark_v5.py: error: argument --basis: invalid choice: 'Y' (choose from 'Z', 'X')
+
+
+
+
+python cecc_stim_bposd_benchmark_v5.py --lift 72 --rounds 3 --shots 2000 --basis Z
+==================================================================================================
+【CECC v5.0 テンソル一括バッチ並列検証】 [[144, 4, 32]] (L=72, 3R, Basis Z, 2,000 shots)
+  ・アーキテクチャ: 3Dテンソル並列BP (Chunk=512) + 動的バッチ縮小 + ビット並列OSD-0
+  ・第一原理定数  : κ_adelic = 2.607998 | α_Kepler = 0.74048 | 停滞許容 = 8 iter
+==================================================================================================
+[v5.0 TensorBatch] p=0.10% | 保持: 2,000/2,000 (LER: 0.000%) | 時間: 326.18s | [CLEAN:49 BP:1565 OSD0:4 停滞OSD0:385]
+[v5.0 TensorBatch] p=0.20% | 保持: 1,998/2,000 (LER: 0.100%) | 時間: 897.89s | [CLEAN:0 BP:1243 OSD0:6 停滞OSD0:752]
