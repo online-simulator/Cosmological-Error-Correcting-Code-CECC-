@@ -21,3 +21,10 @@ python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 72 3 --rounds 3 --shots 
 python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 72 3 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o1_1.csv > cecc_stim_bposd_benchmark_v7_1_o1_1.txt
 python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 72 204 12 --rounds 3 --shots 2000 --basis BOTH --osd-order 0 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o0_2.csv > cecc_stim_bposd_benchmark_v7_1_o0_2.txt
 python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 72 204 12 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.001 0.002 0.003 0.004 0.005 0.006 --csv-out cecc_stim_bposd_benchmark_v7_1_o1_2.csv > cecc_stim_bposd_benchmark_v7_1_o1_2.txt
+
+# 6. check p_th
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 1 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.006 0.007 0.008 0.015 0.020 0.030 --csv-out cecc_stim_bposd_benchmark_v7_1_o1r1p.csv > cecc_stim_bposd_benchmark_v7_1_o1r1p.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 1 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.000 0.002 0.004 0.006 0.008 0.010 --csv-out cecc_stim_bposd_benchmark_v7_1_o1r1.csv > cecc_stim_bposd_benchmark_v7_1_o1r1.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 2 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.000 0.002 0.004 0.006 0.008 0.010 --csv-out cecc_stim_bposd_benchmark_v7_1_o1r2.csv > cecc_stim_bposd_benchmark_v7_1_o1r2.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.000 0.002 0.004 0.006 0.008 0.010 --csv-out cecc_stim_bposd_benchmark_v7_1_o1r3.csv > cecc_stim_bposd_benchmark_v7_1_o1r3.txt
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 6 --shots 2000 --basis BOTH --osd-order 1 --p-list 0.000 0.002 0.004 0.006 0.008 0.010 --csv-out cecc_stim_bposd_benchmark_v7_1_o1r6.csv > cecc_stim_bposd_benchmark_v7_1_o1r6.txt
