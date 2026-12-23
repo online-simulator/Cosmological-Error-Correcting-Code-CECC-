@@ -124,6 +124,7 @@ Integrating the Unified Master Equations (`master.md`) directly into an LLVM-com
 3. **102.2x Speedup & 1,458-Qubit Threshold Confirmation**: Accelerates decoding by up to **`102.2x`** over pure Python (`v3`), achieving **`0.000%` LER** across `p <= 0.30%` for `L = 168 .. 243` (`1,008 – 1,458` total qubits) and confirming the first-principles circuit threshold **$p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$** alongside asymptotic saturation to the **$15/16$ (`93.75%`)** thermal limit at $p = 3.0\%$.
 
 ![CECC v7.1 Summary](img/cecc_v71_ch7_summary.png)
+> *Figure 4: **First-Principles Numba Parallel Decoder (`CECC v7.1`) Summary** — (a) Circuit-level threshold crossing across $L \in \{27 \dots 243\}$ (`1,458` qubits) bounded by the parameter-free first-principles envelope (light blue band), confirming sub-threshold exponential suppression below $p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$ and phase inversion above it. (b) Temporal scaling across $R \in \{1, 3, 6\}$ rounds (solid: empirical, dashed: generalized upper bounds). (c) Sub-threshold LER reduction via 24-column Leech-lattice `OSD-1` search (solid) compared against `OSD-0` (dashed). (d) Asymptotic saturation to the exact information-theoretic thermal limit $1 - 2^{-4} = 15/16 = 93.75\%$ in the super-threshold regime.*
 
 ---
 
