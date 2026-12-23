@@ -5,6 +5,8 @@
 [![Python 3.10+](https://shields.io)](https://python.org)
 [![Classical Recovery (W1--W4): 100.00%](https://shields.io)](#)
 [![Burst Shield (v3.4): 100% Recovery](https://shields.io)](#)
+[![Numba LLVM Speedup: 102.2x](https://img.shields.io/badge/Numba_LLVM_Speedup-102.2x-blueviolet.svg)](#)
+[![Max Quantum Scale: 1,458 Qubits](https://img.shields.io/badge/Max_Scale-%5B%5B486%2C_4%2C_110%5D%5D_(1458_Qubits)-blue.svg)](#)
 [![Quantum Circuit Threshold: >0.50%](https://shields.io)](#)
 [![Stim Compatible](https://shields.io)](#)
 
@@ -21,6 +23,7 @@
 | **2. Interleaved Burst Protector**<br>`cecc_protect_burst_v3_4.py` | • **Block-Interleaving (`depth D=128`)** bit-matrix transpose<br>• Embedded self-describing header + `CRC32` verification<br>• `.cecc_v33_n64.cache` (`0.11 s` start) + Multi-Core | • **100% bit-exact recovery (`CRC32 PASS`)** against **3 × 48-byte (`1,152-bit`) contiguous bit-flip bursts** (`100%` purged passively at Layer 1!) and `95,142` random flips on `381 KB` binary image |
 | **3. Quantum QLDPC (Code Capacity)**<br>`cecc_quantum_qldpc_v3.py` | • Klein Quasi-Cyclic CSS (`row weight = 6`, `6 CNOTs`)<br>• Automated code-distance d maximization<br>• Vectorized Min-Sum BP + LLR-ordered OSD-0 | • **`[[336, 4, 80]]`** (`L=168`): **`100.00%`** logical state retention (`1000/1000`) at **`p = 2.0%` X/Z/Y depolarizing noise** in **`1.81 s`** (`137x` speedup over ISD) |
 | **4. Quantum Circuit-Level Noise & Stim Export**<br>`cecc_quantum_exact_dem.py`<br>`cecc_export_stim.py` | • **Flag-Qubit** hook-error detection (`step = 3`)<br>• **Exact Coupled DEM** (`idle + 15-Pauli CNOT + meas + flag`)<br>• Native `.stim` circuit exporter (`QUBIT_COORDS`, `DETECTOR`, `OBSERVABLE_INCLUDE`) | • **`[[96, 4, 22]]`** (`L=48`): **`100.00%`** (`500/500`) retention at **\(p_{\mathrm{gate}} = 0.10\% \sim 0.20\%\)**, **`99.20%`** at **\(p_{\mathrm{gate}} = 0.50\%\)** (\(p_{\mathrm{th}} > 0.50\%\))<br>• Exports standard `.stim` circuits (`288` qubits at `L=48`) for `Stim` / `Sinter` / `PyMatching` |
+| **5. First-Principles Numba JIT Parallel Decoder (`v7.0 / v7.1`)**<br>`cecc_stim_bposd_benchmark_v7.py`<br>`cecc_stim_bposd_benchmark_v7_1.py` | • **Unified Master Equation (`master.md`)** integration<br>• Parameter-free **$\alpha_{\mathrm{Kepler}} \to \sqrt{\alpha_{\mathrm{Kepler}}(2.5/\kappa_{\mathrm{adelic}})}$** annealing<br>• Stall-monitored `best_llr` + **24-col `OSD-1`** (`@njit parallel=True`) | • **`102.2x` speedup** over `v3` (`371.7 s` $\to$ `3.64 s` at `L=48`)<br>• **`0.000%` LER** at `p <= 0.30%` up to **`[[486, 4, 110]]` (`1,458 Qubits`)** & **`R = 6`** rounds<br>• Empirically confirms **$p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$** & **$15/16$** thermal cap |
 
 ![Passive Shield Histogram](img/cecc_passive_shield_histogram.png)
 > *Figure 1: **Holographic `1 : 5` Passive Physical Shield (`1536 ch`, `CECC v3.3/v3.4`)** — (Left) Distribution of maximum consecutive physical bit-flips purged purely passively with zero active decoding across 500 random seeds (`83.20%` passive 1-bit purge rate, extending up to `25+` consecutive flips on optimal seeds). (Right) Empirical passive survival curve matching the theoretical holographic sink law \((N_{\mathrm{sink}}/N_{\mathrm{tot}})^k = (1281/1536)^k \approx (0.834)^k\).*
@@ -114,6 +117,14 @@ To evaluate realistic quantum hardware where two-qubit gate fidelities are high 
 | **`0.40%`** | `2.00%` | `96.00%` (`288/300`) | **`100.00%`** (`300/300`) 🔒 | **PASS** (Error $4.00\% \to \mathbf{0.00\%}$) |
 | **`0.50%`** | `2.00%` | `94.67%` (`284/300`) | **`98.67%`** (`296/300`) | **PASS** (Error cut **4.0x**: $5.33\% \to 1.33\%$) |
 
+### E. First-Principles Numba JIT Parallel Decoder & Large-Scale Sweep (`cecc_stim_bposd_benchmark_v7_1.py`)
+Integrating the Unified Master Equations (`master.md`) directly into an LLVM-compiled parallel decoder (`@njit(parallel=True)`), `NumbaMasterEqStimDecoder_v71` eliminates all empirical tuning parameters:
+1. **Parameter-Free Adelic Annealing**: Transitions from the Kepler packing ratio $\alpha_{\mathrm{Kepler}} = \frac{\pi}{3\sqrt{2}} \approx 0.74048$ to the geometric mean $\sqrt{\alpha_{\mathrm{Kepler}} \cdot (2.5/\kappa_{\mathrm{adelic}})} \approx 0.84251$ derived from the adelic information stiffness $\kappa_{\mathrm{adelic}} \approx 2.6080$.
+2. **Monotonic Stall Detection & Leech-Lattice `OSD-1`**: Monitors residual syndrome decay ($K(d,g) > 0$) to capture the optimal `best_llr` before trapping oscillations and performs 1-bit flip searches across the top $d_{\mathrm{Boson}} = 24$ free columns.
+3. **102.2x Speedup & 1,458-Qubit Threshold Confirmation**: Accelerates decoding by up to **`102.2x`** over pure Python (`v3`), achieving **`0.000%` LER** across `p <= 0.30%` for `L = 168 .. 243` (`1,008 – 1,458` total qubits) and confirming the first-principles circuit threshold **$p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$** alongside asymptotic saturation to the **$15/16$ (`93.75%`)** thermal limit at $p = 3.0\%$.
+
+![CECC v7.1 Summary](img/cecc_v71_ch7_summary.png)
+
 ---
 
 ## ⚡ Classical Engine Evolution: `v3.0` vs `v3.3` / 古典エンジン世代比較
@@ -141,7 +152,10 @@ CECC/
 ├── cecc_quantum_asymmetric_L168.py     # 大規模スケール L = 168（[[336, 4, 80]], 1,008 Qubits）キャッシュ対応検証スクリプト
 ├── cecc_threshold_sweep_pmeas2.py      # \(p_{\mathrm{meas}} = 2.0\%\) 固定・条件付きゲートしきい値境界スイープスクリプト
 ├── cecc_first_principles_envelope.py   # 統一マスター方程式からの第一原理論理エラー上下界サンドイッチ検証スクリプト
+├── cecc_stim_bposd_benchmark_v7.py     # Numba LLVM 機械語並列デコーダ v7.0（v3比 最大102.2倍高速化）
+├── cecc_stim_bposd_benchmark_v7_1.py   # 統一マスター方程式統合型・並列デコーダ v7.1（OSD-1 & 網羅スイープ対応）
 ├── cecc_export_stim.py                 # Google Stim / PyMatching 回路エクスポータ（標準 .stim フォーマット出力）
+├── plot_cecc_v71_master_figures.py     # 第7章抜粋版＆付録網羅版ベンチマーク図版一括生成スクリプト
 ├── CECC_v2.py                          # 理論検証・マルチスケール確率共鳴 (ω = 9/4) ベースラインスクリプト
 ├── circuits/
 │   ├── cecc_qldpc_L48_R3_Z.stim        # [[96, 4, 22]] Z基底 メモリ実験回路（288 Qubits, 3 Rounds, p=0.002）
@@ -174,6 +188,10 @@ python cecc_quantum_exact_dem.py
 python cecc_export_stim.py --lift 48 --rounds 3 --noise 0.002 --basis Z --out circuits/cecc_qldpc_L48_R3_Z.stim
 python cecc_export_stim.py --lift 48 --rounds 3 --noise 0.002 --basis X --out circuits/cecc_qldpc_L48_R3_X.stim
 python cecc_export_stim.py --lift 168 --rounds 3 --noise 0.002 --basis Z --out circuits/cecc_qldpc_L168_R3_Z.stim
+
+# 6. Numba LLVM 並列デコーダ v7.1 による高速検証 & 網羅スイープ（Z/X双対基底・OSD-1）
+python cecc_stim_bposd_benchmark_v7_1.py --lift 168 --rounds 3 --shots 2000 --basis BOTH --osd-order 1
+python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --csv-out sweep_r3.csv
 ```
 
 ---
