@@ -9,9 +9,15 @@ import stim
 import sinter
 from ldpc import BpOsdDecoder
 
+
+from scipy.sparse import csc_matrix, csr_matrix
+
+# プロセス内キャッシュ（sinter が同一 DEM を複数バッチに分割しても1回しかコンパイルしない）
+_DECODER_CACHE: dict[str, "_CompiledBpOsdDecoder"] = {}
+
 class CustomBpOsdDecoder(sinter.Decoder):
-    """ldpc 2.x 対応の sinter.Decoder ラッパー"""
-    def __init__(self, max_iter=35, bp_method="min_sum", ms_scaling_factor=0.75, osd_method="osd_cs", osd_order=1):
+    """ldpc 2.x 対応・超高速化 sinter.Decoder ラッパー（重複列圧縮＋キャッシュ＋ゼロ即答）"""
+    def __init__(self, max_iter=35, bp_method="min_sum", ms_scaling_factor=0.75, osd_method="osd_cs", osd_order=0):
         self.max_iter = max_iter
         self.bp_method = bp_method
         self.ms_scaling_factor = ms_scaling_factor
@@ -19,63 +25,78 @@ class CustomBpOsdDecoder(sinter.Decoder):
         self.osd_order = osd_order
 
     def compile_decoder_for_dem(self, *, dem: stim.DetectorErrorModel) -> sinter.CompiledDecoder:
-        return _CompiledBpOsdDecoder(
-            dem=dem,
-            max_iter=self.max_iter,
-            bp_method=self.bp_method,
-            ms_scaling_factor=self.ms_scaling_factor,
-            osd_method=self.osd_method,
-            osd_order=self.osd_order,
-        )
+        cache_key = f"{self.max_iter}_{self.bp_method}_{self.osd_method}_{self.osd_order}_{hash(str(dem))}"
+        if cache_key not in _DECODER_CACHE:
+            _DECODER_CACHE[cache_key] = _CompiledBpOsdDecoder(
+                dem=dem,
+                max_iter=self.max_iter,
+                bp_method=self.bp_method,
+                ms_scaling_factor=self.ms_scaling_factor,
+                osd_method=self.osd_method,
+                osd_order=self.osd_order,
+            )
+        return _DECODER_CACHE[cache_key]
 
 
 class _CompiledBpOsdDecoder(sinter.CompiledDecoder):
     def __init__(self, dem: stim.DetectorErrorModel, max_iter, bp_method, ms_scaling_factor, osd_method, osd_order):
         self.num_dets = dem.num_detectors
         self.num_obs = dem.num_observables
-        flattened = dem.flattened()
 
-        # DEM からパリティ検査行列 H, 論理観測行列 obs_mat, および事前確率 priors を構築
-        cols_det = []
-        cols_obs = []
-        priors = []
+        # 1. 同一検出器パターン（列）を持つエラー機構を確率合成して列数を約1/15に圧縮
+        merged_mechs: dict[tuple[tuple[int, ...], int], float] = {}
+        for inst in dem.flattened():
+            if inst.type != "error":
+                continue
+            p = float(inst.args_copy()[0])
+            if p <= 0.0:
+                continue
+            dets = set()
+            obs_mask = 0
+            for t in inst.targets_copy():
+                if t.is_relative_detector_id():
+                    dets ^= {t.val}
+                elif t.is_logical_observable_id():
+                    obs_mask ^= 1 << t.val
+            if not dets:
+                continue
+            d_key = tuple(sorted(dets))
+            m_key = (d_key, obs_mask)
+            if m_key not in merged_mechs:
+                merged_mechs[m_key] = p
+            else:
+                p_prev = merged_mechs[m_key]
+                merged_mechs[m_key] = p_prev * (1.0 - p) + p * (1.0 - p_prev)
 
-        for inst in flattened:
-            if inst.type == "error":
-                p = inst.args_copy()[0]
-                if p <= 0.0:
-                    continue
-                dets = set()
-                obs = set()
-                for t in inst.targets_copy():
-                    if t.is_relative_detector_id():
-                        dets ^= {t.val}
-                    elif t.is_logical_observable_id():
-                        obs ^= {t.val}
-                if dets:
-                    cols_det.append(dets)
-                    cols_obs.append(obs)
-                    priors.append(min(max(p, 1e-12), 1.0 - 1e-12))
-
-        num_errs = len(priors)
+        num_errs = len(merged_mechs)
         rows = []
         cols = []
-        self.obs_mat = np.zeros((self.num_obs, num_errs), dtype=np.uint8)
-        for j, (d_set, o_set) in enumerate(zip(cols_det, cols_obs)):
-            for d_idx in d_set:
+        priors = np.zeros(num_errs, dtype=np.float64)
+        obs_rows = []
+        obs_cols = []
+
+        for j, ((d_tuple, obs_mask), p_val) in enumerate(merged_mechs.items()):
+            priors[j] = min(max(p_val, 1e-12), 1.0 - 1e-12)
+            for d_idx in d_tuple:
                 rows.append(d_idx)
                 cols.append(j)
-            for o_idx in o_set:
-                self.obs_mat[o_idx, j] = 1
+            for o_idx in range(self.num_obs):
+                if (obs_mask >> o_idx) & 1:
+                    obs_rows.append(o_idx)
+                    obs_cols.append(j)
 
         H_csc = csc_matrix(
             (np.ones(len(rows), dtype=np.uint8), (rows, cols)),
             shape=(self.num_dets, num_errs),
         )
+        self.obs_csr = csr_matrix(
+            (np.ones(len(obs_rows), dtype=np.uint8), (obs_rows, obs_cols)),
+            shape=(self.num_obs, num_errs),
+        )
 
         self.bposd = BpOsdDecoder(
             H_csc,
-            error_channel=priors,
+            error_channel=priors.tolist(),
             max_iter=max_iter,
             bp_method=bp_method,
             ms_scaling_factor=ms_scaling_factor,
@@ -89,15 +110,20 @@ class _CompiledBpOsdDecoder(sinter.CompiledDecoder):
         bit_packed_detection_event_data: np.ndarray,
     ) -> np.ndarray:
         num_shots = bit_packed_detection_event_data.shape[0]
+        obs_preds = np.zeros((num_shots, self.num_obs), dtype=np.uint8)
+
+        # 検出器イベントが完全ゼロのショットは decode をスキップ（即座に 0 予測）
+        non_zero_rows = np.flatnonzero(np.any(bit_packed_detection_event_data != 0, axis=1))
+        if len(non_zero_rows) == 0:
+            return np.packbits(obs_preds, axis=1, bitorder="little")
 
         det_bits = np.unpackbits(
-            bit_packed_detection_event_data, axis=1, bitorder="little"
+            bit_packed_detection_event_data[non_zero_rows], axis=1, bitorder="little"
         )[:, :self.num_dets]
 
-        obs_preds = np.zeros((num_shots, self.num_obs), dtype=np.uint8)
-        for i in range(num_shots):
-            err_est = self.bposd.decode(det_bits[i])
-            obs_preds[i] = (self.obs_mat @ err_est) & 1
+        for idx_nz, shot_idx in enumerate(non_zero_rows):
+            err_est = self.bposd.decode(det_bits[idx_nz])
+            obs_preds[shot_idx] = (self.obs_csr @ err_est) & 1
 
         return np.packbits(obs_preds, axis=1, bitorder="little")
 
