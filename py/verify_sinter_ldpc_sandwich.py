@@ -111,7 +111,8 @@ DELTA_ZPE = 0.00272203
 DS0 = -0.83667323
 V_KLEIN = np.log(168.0 + 2.0 * PI)
 
-P_TH_1ST = (DELTA_ZPE / LN2) * (PI / 2.0)             # ~ 0.006169 (0.617%)
+# アデール次元縮退比 10/4 = 2.5 と残留ギャップ δ_ZPE による回路しきい値 (~ 0.9818%)
+P_TH_1ST = (DELTA_ZPE / LN2) * (10.0 / 4.0)            # ~ 0.00981766 (0.982%)
 C_1ST = (2.0 * (1.0 + DS0)) / V_KLEIN                  # ~ 0.06330
 R0_BASE = 3.0                                          # 基準時間セル（クライン種数 g=3）
 
@@ -125,23 +126,24 @@ def generalized_sandwich_bounds(
 ):
     """
     CECC.md 付録A.1 一般化・第一原理サンドイッチ定理:
-      r_lower(p, L, R; w, f) <= r_{Z,X}(p, L, R) <= min{1 - 2^-k, r_upper(p, L, R)}
+      min{1 - 2^-k, r_lower(p, L, R; w, f)} <= r_{Z,X}(p, L, R) <= min{1 - 2^-k, r_upper(p, L, R)}
     """
     d_opt = np.maximum(2.0, (w / (2.0 * (w + f))) * L)
     d_worst = np.maximum(2.0, 0.5 * L * (ZPE / LN2))
 
     ratio_p = np.maximum(p_arr / P_TH_1ST, 0.0)
     r_scale = R / R0_BASE
+    thermal_cap = 1.0 - (2.0 ** (-k))
 
-    # 一般化理論下界
+    # 一般化理論下界 + 熱化キャップ (1 - 2^-k)
     lam_low = C_1ST * L * r_scale * (ratio_p ** ((d_opt + 1.0) / 2.0))
-    ler_lower = (1.0 - np.exp(-np.clip(lam_low, 0.0, 500.0))) * 100.0
+    raw_lower = 1.0 - np.exp(-np.clip(lam_low, 0.0, 500.0))
+    ler_lower = np.minimum(thermal_cap, raw_lower) * 100.0
 
     # 一般化理論上界 + 時間境界フロア補正 + 熱化キャップ (1 - 2^-k)
     lam_floor = R * ((1.0 + DS0) ** 2) * (L / 168.0) * (ratio_p ** 2.0)
     lam_up = (L / LN2) * r_scale * (ratio_p ** ((d_worst + 1.0) / 2.0)) + lam_floor
     raw_upper = 1.0 - np.exp(-np.clip(lam_up, 0.0, 500.0))
-    thermal_cap = 1.0 - (2.0 ** (-k))
     ler_upper = np.minimum(thermal_cap, raw_upper) * 100.0
 
     return ler_lower, ler_upper
@@ -352,7 +354,13 @@ def audit_and_plot(samples: list[sinter.TaskStats], out_png: str, w: int = 6, f:
                 label=f"Sinter + ldpc BP+OSD (Basis {basis})",
             )
 
-        ax.axvline(P_TH_1ST * 100.0, color="#f43f5e", linestyle=":", lw=2.0, label=r"$p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$")
+        ax.axvline(
+            P_TH_1ST * 100.0,
+            color="#f43f5e",
+            linestyle=":",
+            lw=2.0,
+            label=rf"$p_{{\mathrm{{th}}}}^{{\mathrm{{1st}}}} = \frac{{\delta_{{\mathrm{{ZPE}}}}}}{{\ln 2}}\frac{{10}}{{4}} \approx {P_TH_1ST*100:.3f}\%$",
+        )
         ax.set_yscale("log")
         ax.set_ylim(1e-4, 110.0)
         ax.set_xlabel("Physical Circuit Error Rate p (%)", fontsize=11)
