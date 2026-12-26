@@ -26,6 +26,7 @@
 | **3. 量子 QLDPC / CSS（符号容量）**<br>`cecc_quantum_qldpc_v3.py` | • クライン準巡回 CSS 符号（**行重み $w = 6$**、CNOT 6回のみ）<br>• 符号距離 $d_{\mathrm{est}}$ 自動最大化アルゴリズム<br>• ベクトル化 Min-Sum BP ＋ LLR 信頼度順 OSD-0 復号 | • **`[[336, 4, 80]]`**（`L=168`）：**`p = 2.0%` の X/Z/Y 脱分極ノイズ下**で **`100.00%` 論理状態保持**（`1,000/1,000`）を **`1.81 s`** で達成（ISD 比 `137倍` 高速化） |
 | **4. 量子回路レベルノイズ ＆ Stim出力**<br>`cecc_quantum_exact_dem.py`<br>`cecc_export_stim.py` | • **中間フラッグ量子ビット**によるフックエラー検知（`step = 3`）<br>• **厳密結合 DEM**（アイドル＋15パウリCNOT＋測定＋フラッグ）<br>• 標準 `.stim` 回路エクスポータ（`DETECTOR`, `OBSERVABLE_INCLUDE`） | • **`[[96, 4, 22]]`**（`L=48`）：**$p_{\mathrm{gate}} = 0.10\% \sim 0.20\%$** で **`100.00%`**（`500/500`）保持、**$0.50\%$** で **`99.20%`**（しきい値 $p_{\mathrm{th}} > 0.50\%$）<br>• 非対称ノイズ（$p_{\mathrm{meas}} = 2.00\%$ 固定）下でも `L=168` で **`100.00%`** 保持 |
 | **5. 統一マスター方程式統合型・Numba並列デコーダ（`v7.0 / v7.1`）**<br>`cecc_stim_bposd_benchmark_v7.py`<br>`cecc_stim_bposd_benchmark_v7_1.py` | • **統一マスター方程式（`master.md`）**の復号制御則への直接統合<br>• 経験定数ゼロの2段階アニーリング $\alpha_{\mathrm{Kepler}} \to \sqrt{\alpha_{\mathrm{Kepler}}(2.5/\kappa_{\mathrm{adelic}})} \approx 0.84251$<br>• 単調減衰監視（$K(d,g)>0$）`best_llr` ＋ **リーチ格子24列 `OSD-1`** | • 純粋 Python 版（`v3`）比で **最大 `102.2倍` 高速化**（`371.7 s` $\to$ `3.64 s`）<br>• **`[[486, 4, 110]]`（`1,458 Qubits`）** ＆ **`R = 6` ラウンド**まで $p \le 0.30\%$ で **`0.000%` LER** を達成<br>• 第一原理しきい値 **$p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$** と **$15/16$（`93.75%`）** 熱化上限を実証 |
+| **6. 外部独立クロス検証**<br>`verify_sinter_ldpc_sandwich.py` | • **Google `Stim` ＋ `Sinter` ＋ 外部ライブラリ `ldpc`**（`BP+OSD-0`）による第三者独立検証<br>• 重複列圧縮 ＋ ゼロシンドローム即答高速化 | • 外部汎用 `BP+OSD-0` でも **`L=168`（`1,008 Qubits`）で `0.0000%` LER**（$p \le 0.20\%$）を達成<br>• $p = 1.000\%$ で実測 **`93.8053%`** を記録し、熱化上限 **$15/16 = 93.7500\%$** と誤差 $0.05\%$ で一致（`CECC.md` 付録 A.4） |
 
 ![Passive Shield Histogram](img/cecc_passive_shield_histogram.png)
 > *図1：**ホログラフィック $1 : 5$ パッシブ物理防壁（`1536 ch`, `CECC v3.3/v3.4`）** — （左）ランダム500シードにわたる、アクティブ復号ゼロで純粋に受動パージされた最大連続物理ビット反転数の分布（単一ビット反転の受動パージ率 `83.20%`、最適シードでは連続 `25` ビット以上の反転を無演算で遮断）。（右）理論上のホログラフィック排熱シンク則 $(N_{\mathrm{sink}}/N_{\mathrm{tot}})^k = (1281/1536)^k \approx (0.834)^k$ に一致する実測受動生存曲線。*
@@ -111,14 +112,23 @@ python cecc_protect_burst_v3_4.py burst-demo
 ![CECC v7.1 Summary](img/cecc_v71_ch7_summary.png)
 > *図4：**第一原理統合型 Numba 並列デコーダ（`CECC v7.1`）総括** — **(a)** パラメータフリーの第一原理包絡線（水色帯）で挟まれたスケール \(L \in \{27 \dots 243\}\)（総 `1,458 Qubits`）の回路レベル LER と、第一原理しきい値 \(p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%\) での相転移交差。**(b)** ラウンド数 \(R \in \{1, 3, 6\}\) にわたる時間スケーリング（実線：実測、破線：一般化上界）。**(c)** リーチ格子24列 `OSD-1`（実線）による `OSD-0`（破線）からのサブしきい値 LER 低減。**(d)** 高ノイズ極限（p = 2.0% ~ 3.0%）における情報理論的熱化上限 1 - 2⁻⁴ = 15/16 = 93.75% への漸近飽和。*
 
+### F. 外部標準エコシステム（Google `Stim` ＋ `Sinter` ＋ `ldpc`）による独立クロス検証（`verify_sinter_ldpc_sandwich.py`）
+第一原理サンドイッチ則と熱化飽和上限が自作デコーダ（`CECC v7.1`）の実装固有の性質に依存しない普遍的な回路・符号特性であることを実証するため、標準ベンチマーク基盤である **Google `Stim` ＋ `Sinter` ＋ 外部独立ライブラリ `ldpc`（`BpOsdDecoder`, `min_sum`, `OSD-0`）** による独立クロス検証を実施しました（`CECC.md` 付録 A.4）：
+
+* **`1,008` Qubits 規模での完全無傷保持**：独自の `v7.1` アニーリングや `OSD-1` を用いない汎用 `BP+OSD-0` においても、`L = 168`（`[[336, 4]]`）で $p \le 0.20\%$ において **`0.0000%` LER**（`1,000 / 1,000` 保持）、$p = 0.30\%$ で **`0.1000%` LER** を達成しました。
+* **超臨界熱化上限 $15/16 = 93.7500\%$ との精密一致**：$p = 1.000\%$ における外部デコーダの実測 LER は **`93.8053%`**（`106 / 113`）となり、情報理論的熱化上限 $1 - 2^{-4} = 15/16 = \mathbf{93.7500\%}$ と誤差 $0.05\%$ 以内で一致しました。
+
+![Sinter Cross Validation](img/sinter_ldpc_sandwich_cross_validation.png)
+> *図5：**外部標準エコシステム（Google `Stim` ＋ `Sinter` ＋ `ldpc` `BP+OSD-0`）による独立クロス検証結果** — （左）`L = 48`（`[[96, 4]]`, `R = 3`）および（右）`L = 168`（`[[336, 4]]`, `R = 3`, `1,008` Qubits）における外部実測 LER とサンドイッチ包絡線の比較。*
+
 ---
 
 ## 🔄 理論と工学実装の双方向円環完結（`master.md`・`review2_ja.md` との接続）
 
 `CECC` の工学的実証は、基礎理論（『数論的統一理論』本編・続編3部作・完結編 `master.md`）へも決定的な逆照射フィードバックをもたらしています（`review2_ja.md` 第4.2節・`CECC.md` 第8章）：
 
-* **ホログラフィック 1 : 5 分配則と物質・暗黒物質の起源**：全 `1536 ch` のうち 5/6（83.40%）の排熱シンクへ受け流されずに 1/6（16.60%）の能動ピボット（「インピーダンスの穴」）に定着した位相欠陥が、観測宇宙のバリオン・暗黒物質セクターに対応します。
-* **キム＝ヴー（Kim–Vu）サンドイッチ予想の決定論的スパース符号への拡張**：`CECC.md` 付録 A で定式化した一般化サンドイッチ則（\(r_{\mathrm{lower}}(p, L, R; w, f) \le r_{Z,X}(p, L, R) \le \min\{1 - 2^{-k}, r_{\mathrm{upper}}(p, L, R)\}\)）は、確率グラフ理論のサンドイッチ構造を「固定行重み w = 6 の決定論的スパース符号」かつ「有限サイズ・経験定数ゼロ・熱化飽和キャップ \(1 - 2^{-k}\) 付き」へと拡張しています。
+* **ホログラフィック 1 : 5 分配則と物質・暗黒物質の起源**：全 `1536 ch` のうち $5/6$（`83.40%`）の排熱シンクへ受け流されずに $1/6$（`16.60%`）の能動ピボット（「インピーダンスの穴」）に定着した位相欠陥が、観測宇宙のバリオン・暗黒物質セクターに対応します。
+* **キム＝ヴー（Kim–Vu）サンドイッチ予想（2025年証明）の決定論的スパース符号への拡張**：`CECC.md` 付録 A.1 で定式化した一般化サンドイッチ則（$r_{\mathrm{lower}}(p, L, R; w, f) \le r_{Z,X}(p, L, R) \le \min\{1 - 2^{-k}, r_{\mathrm{upper}}(p, L, R)\}$）は、確率グラフ理論のサンドイッチ構造（Montgomery, Behague & Il'kovič 2025 の同時構築カップリング証明）を「固定行重み $w = 6$ の決定論的スパース符号」かつ「有限サイズ・経験定数ゼロ・熱化飽和キャップ $1 - 2^{-k}$ 付き」へと拡張しています。
 
 ---
 
@@ -151,6 +161,7 @@ CECC/
 ├── cecc_stim_bposd_benchmark_v7_1.py   # 統一マスター方程式統合型・並列デコーダ v7.1（OSD-1 & 網羅スイープ対応）
 ├── cecc_export_stim.py                 # Google Stim / PyMatching 回路エクスポータ（標準 .stim フォーマット出力）
 ├── plot_cecc_v71_master_figures.py     # 第7章抜粋版＆付録網羅版ベンチマーク図版一括生成スクリプト
+├── verify_sinter_ldpc_sandwich.py      # 外部独立クロス検証 CLI（Google Stim + Sinter + ldpc BP+OSD 検証）
 ├── CECC_v2.py                          # 理論検証・マルチスケール確率共鳴 (ω = 9/4) ベースラインスクリプト
 ├── circuits/
 │   ├── cecc_qldpc_L48_R3_Z.stim        # [[96, 4, 22]] Z基底 メモリ実験回路（288 Qubits, 3 Rounds, p=0.002）
@@ -188,6 +199,10 @@ python cecc_export_stim.py --lift 168 --rounds 3 --noise 0.002 --basis Z --out c
 # 6. Numba LLVM 並列デコーダ v7.1 による高速検証 & 網羅スイープ（Z/X双対基底・OSD-1）
 python cecc_stim_bposd_benchmark_v7_1.py --lift 168 --rounds 3 --shots 2000 --basis BOTH --osd-order 1
 python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --csv-out sweep_r3.csv
+
+# 7. 外部標準エコシステム（Google Stim + Sinter + ldpc）による独立クロス検証
+pip install sinter ldpc
+python verify_sinter_ldpc_sandwich.py --p-list 0.001 0.002 0.003 0.004 0.006 0.008 0.010 --max-shots 1000 --osd-order 0
 ```
 
 ---

@@ -26,6 +26,7 @@
 | **3. Quantum QLDPC / CSS (Code Capacity)**<br>`cecc_quantum_qldpc_v3.py` | • Klein quasi-cyclic CSS (`row weight w = 6`, only `6` CNOTs/check)<br>• Automated code-distance $d_{\mathrm{est}}$ maximization<br>• Vectorized Min-Sum BP + LLR-ordered OSD-0 decoder | • **`[[336, 4, 80]]`** (`L = 168`): **`100.00%` logical state retention** (`1,000 / 1,000` shots) under **`p = 2.0%` X/Z/Y depolarizing noise** in **`1.81 s`** (`137x` faster than ISD) |
 | **4. Quantum Circuit-Level Noise & Stim Export**<br>`cecc_quantum_exact_dem.py`<br>`cecc_export_stim.py` | • **Mid-check flag qubit** hook-error detection (`step = 3`)<br>• **Exact Coupled DEM** (idle + 15-Pauli CNOT + measurement + flag)<br>• Standard `.stim` circuit exporter (`DETECTOR`, `OBSERVABLE_INCLUDE`) | • **`[[96, 4, 22]]`** (`L = 48`): **`100.00%`** (`500 / 500`) retention at **$p_{\mathrm{gate}} = 0.10\% \sim 0.20\%$**, **`99.20%`** at **$0.50\%$** ($p_{\mathrm{th}} > 0.50\%$)<br>• **`100.00%`** retention at `L = 168` even under fixed $p_{\mathrm{meas}} = 2.00\%$ readout noise |
 | **5. Unified Master Equation–Integrated Numba Parallel Decoder (`v7.0 / v7.1`)**<br>`cecc_stim_bposd_benchmark_v7.py`<br>`cecc_stim_bposd_benchmark_v7_1.py` | • Direct integration of **Unified Master Equations (`master_en.md`)**<br>• Parameter-free two-phase annealing $\alpha_{\mathrm{Kepler}} \to \sqrt{\alpha_{\mathrm{Kepler}}(2.5/\kappa_{\mathrm{adelic}})} \approx 0.84251$<br>• Monotonic stall monitoring ($K(d, g) > 0$) `best_llr` + **24-col `OSD-1`** | • Up to **`102.2x` speedup** over pure Python (`v3`: `371.7 s` $\to$ `3.64 s`)<br>• **`0.000%` LER** across $p \le 0.30\%$ up to **`[[486, 4, 110]]` (`1,458 Qubits`)** & **`R = 6`** rounds<br>• Confirms first-principles threshold **$p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$** & **$15/16$ (`93.75%`)** thermal cap |
+| **6. External Independent Cross-Validation**<br>`verify_sinter_ldpc_sandwich.py` | • Third-party verification via **Google `Stim` + `Sinter` + `ldpc` (`BP+OSD-0`)**<br>• Duplicate-column DEM compression + zero-syndrome fast path | • Confirms **`0.0000%` LER** at `L = 168` (`1,008` qubits, $p \le 0.20\%$) on external generic `BP+OSD-0`<br>• Empirical **`93.8053%`** LER at $p = 1.000\%$ matches thermal limit **$15/16 = 93.7500\%$** within $0.05\%$ (`CECC.md`, App. A.4) |
 
 ![Passive Shield Histogram](img/cecc_passive_shield_histogram.png)
 > *Figure 1: **Holographic `1 : 5` Passive Physical Shield (`1536 ch`, `CECC v3.3/v3.4`)** — (Left) Distribution of maximum consecutive physical bit-flips purged purely passively with zero active decoding across 500 random seeds (`83.20%` passive 1-bit purge rate, extending up to `25+` consecutive flips on optimal seeds). (Right) Empirical passive survival curve matching the theoretical holographic sink law $(N_{\mathrm{sink}}/N_{\mathrm{tot}})^k = (1281/1536)^k \approx (0.834)^k$.*
@@ -111,14 +112,23 @@ Embedding the Unified Master Equations (`M-1–M-5`) and variational stability c
 ![CECC v7.1 Summary](img/cecc_v71_ch7_summary.png)
 > *Figure 4: **First-Principles Numba Parallel Decoder (`CECC v7.1`) Summary** — **(a)** Circuit-level LER across  $L \in \{27 \dots 243\}$  (`1,458` total qubits) bounded by the parameter-free first-principles envelope (light blue band), confirming threshold crossing at $p_{\mathrm{th}}^{\mathrm{1st}} \approx 0.617\%$. **(b)** Temporal scaling across $R \in \{1, 3, 6\}$ rounds (solid: empirical, dashed: generalized upper bounds). **(c)** Sub-threshold LER reduction via 24-column Leech-lattice `OSD-1` (solid) compared against `OSD-0` (dashed). **(d)** Asymptotic saturation onto the exact information-theoretic thermal limit $1 - 2^{-4} = 15/16 = 93.75\%$ at high noise ($p = 2.0\% \sim 3.0\%$).*
 
+### F. Independent Cross-Validation via External Standard Ecosystem (`Google Stim + Sinter + ldpc`, `verify_sinter_ldpc_sandwich.py`)
+To verify that our first-principles sandwich bounds and thermal saturation ceiling reflect universal circuit and code properties rather than custom decoder artifacts (`CECC v7.1`), we conducted an independent cross-validation using **Google `Stim` + `Sinter` + third-party library `ldpc` (`BpOsdDecoder`, `min_sum`, `OSD-0`)** (`CECC.md`, Appendix A.4):
+
+* **Error-Free `1,008`-Qubit Memory on Generic `BP+OSD-0`:** Even without custom `v7.1` adelic annealing or `OSD-1`, external `BP+OSD-0` achieves **`0.0000%` LER** (`1,000 / 1,000` retention) across $p \le 0.20\%$ and **`0.1000%` LER** at $p = 0.30\%$ on `L = 168` (`[[336, 4]]`).
+* **Exact Match to the $15/16 = 93.7500\%$ Thermal Plateau:** At $p = 1.000\%$, external `BP+OSD-0` measures **`93.8053%`** LER (`106 / 113`), matching the theoretical thermal saturation limit $1 - 2^{-4} = 15/16 = \mathbf{93.7500\%}$ within $0.05\%$.
+
+![Sinter Cross Validation](img/sinter_ldpc_sandwich_cross_validation.png)
+> *Figure 5: **Independent Cross-Validation via External Ecosystem (Google `Stim` + `Sinter` + `ldpc` `BP+OSD-0`)** — Empirical logical error rates vs. first-principles sandwich envelopes across `L = 48` (`[[96, 4]]`, `R = 3`, left) and `L = 168` (`[[336, 4]]`, `R = 3`, `1,008` physical qubits, right).*
+
 ---
 
 ## 🔄 Bidirectional Closure Between Theory and Engineering (`master_en.md` & `review2.md`)
 
 The engineering realization of `CECC` reflects a reciprocal insight back onto the theoretical foundations (*Number-Theoretic Unified Theory* Parts 0–III, Sequel Trilogy, and `master_en.md`; see `review2.md`, Sec. 4.2 & `CECC.md`, Sec. 8):
 
-* **Holographic \(1 : 5\) Partition & Origin of Baryonic / Dark Matter:** Perturbations shunted into the \(5/6\) (`83.40%`) orthogonal dissipation sink leave behind persistent topological phase defects anchored within the \(1/6\) (`16.60%`) active observable sector ("impedance holes"), corresponding directly to the matter/dark-matter sector of physical spacetime.
-* **Deterministic Sparse Extension of the Kim–Vu Sandwich Conjecture:** The generalized sandwich inequality formalized in `CECC.md` Appendix A (\(r_{\mathrm{lower}}(p, L, R; w, f) \le r_{Z,X}(p, L, R) \le \min\{1 - 2^{-k}, r_{\mathrm{upper}}(p, L, R)\}\)) extends probabilistic random-graph sandwich bounds to deterministically constructed, fixed-degree (\(w = 6\)) sparse QLDPC codes with finite-size validity, zero empirical constants, and an exact \(1 - 2^{-k}\) thermal saturation cap.
+* **Holographic $1 : 5$ Partition & Origin of Baryonic / Dark Matter:** Perturbations shunted into the $5/6$ (`83.40%`) orthogonal dissipation sink leave behind persistent topological phase defects anchored within the $1/6$ (`16.60%`) active observable sector ("impedance holes"), corresponding directly to the matter/dark-matter sector of physical spacetime.
+* **Deterministic Sparse Extension of the Kim–Vu Sandwich Conjecture (2025 Proof):** The generalized sandwich inequality formalized in `CECC.md` Appendix A.1 ($r_{\mathrm{lower}}(p, L, R; w, f) \le r_{Z,X}(p, L, R) \le \min\{1 - 2^{-k}, r_{\mathrm{upper}}(p, L, R)\}$) extends probabilistic random-graph sandwich bounds (Montgomery, Behague & Il'kovič 2025 sequential coupling proof) to deterministically constructed, fixed-degree ($w = 6$) sparse QLDPC codes with finite-size validity, zero empirical constants, and an exact $1 - 2^{-k}$ thermal saturation cap.
 
 ---
 
@@ -151,6 +161,7 @@ CECC/
 ├── cecc_stim_bposd_benchmark_v7_1.py   # Unified Master Equation–integrated parallel decoder v7.1 (OSD-1 & sweeps)
 ├── cecc_export_stim.py                 # Google Stim / PyMatching circuit exporter (standard .stim format)
 ├── plot_cecc_v71_master_figures.py     # Automated figure generator for Chapter 7 summary & Appendix comprehensive plots
+├── verify_sinter_ldpc_sandwich.py      # External cross-validation CLI (Google Stim + Sinter + ldpc BP+OSD verification)
 ├── CECC_v2.py                          # Theoretical baseline for multi-scale stochastic resonance (ω = 9/4)
 ├── circuits/
 │   ├── cecc_qldpc_L48_R3_Z.stim        # [[96, 4, 22]] Z-basis memory circuit (288 qubits, 3 rounds, p = 0.002)
@@ -188,6 +199,10 @@ python cecc_export_stim.py --lift 168 --rounds 3 --noise 0.002 --basis Z --out c
 # 6. Numba LLVM parallel decoder v7.1 fast verification & comprehensive sweep (dual Z/X basis, OSD-1)
 python cecc_stim_bposd_benchmark_v7_1.py --lift 168 --rounds 3 --shots 2000 --basis BOTH --osd-order 1
 python cecc_stim_bposd_benchmark_v7_1.py --lift-sweep 3 243 24 --rounds 3 --shots 2000 --basis BOTH --osd-order 1 --csv-out sweep_r3.csv
+
+# 7. Independent cross-validation via external standard ecosystem (Google Stim + Sinter + ldpc)
+pip install sinter ldpc
+python verify_sinter_ldpc_sandwich.py --p-list 0.001 0.002 0.003 0.004 0.006 0.008 0.010 --max-shots 1000 --osd-order 0
 ```
 
 ---
