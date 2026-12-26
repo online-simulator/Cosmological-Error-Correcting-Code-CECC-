@@ -167,7 +167,7 @@ def generalized_sandwich_bounds(
     ler_lower = np.minimum(thermal_cap, raw_lower) * 100.0
 
     # 一般化理論上界 + 時間境界フロア補正 + 熱化キャップ (1 - 2^-k)
-    lam_floor = R * ((1.0 + DS0) ** 2) * (L / 168.0) * (ratio_p ** 2.0)
+    lam_floor = R * (w + f) * ((1.0 + DS0) ** 2) * (L / 168.0) * (ratio_p ** 2.0)
     lam_up = (L / LN2) * r_scale * (ratio_p ** ((d_worst + 1.0) / 2.0)) + lam_floor
     raw_upper = 1.0 - np.exp(-np.clip(lam_up, 0.0, 500.0))
     ler_upper = np.minimum(thermal_cap, raw_upper) * 100.0
